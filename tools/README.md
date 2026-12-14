@@ -48,7 +48,7 @@ node tools/gear_test.js index.html           # 변속 헌팅(SHIFT_GAP) + 블루
 | `analyze.py` / `timeline.py` | 주행 비교 / 시동·정지 타임라인 |
 | `resonance.py` | 영상에서 **고정 공명 H(f)** 와 차수 세기 S[k] 를 분리 측정 (`resonance.py REF.wav 시작 끝 [최소rpm]`). rpm 범위가 넓은 구간(3000~8800)만 신뢰 가능 |
 | `onoff.py` | 가속 vs 감속 프레임의 전체 레벨·차수 세기를 rpm 칸별로 비교 (`onoff.py REF.wav 시작 끝`) |
-| `fit_filters.py` | `resonance.py` 결과(`work/H_<ID>.npy`)를 Web Audio biquad 3개로 근사해 `index.html`의 `RES_FILTERS` 값을 얻는다 |
+| `stop_test.js` | 정차·GPS 끊김·터널·위치 흔들림에서 표시 속도가 0 으로 가는지 합성 시나리오 검사 (`node tools/stop_test.js index.html`) || `fit_filters.py` | `resonance.py` 결과(`work/H_<ID>.npy`)를 Web Audio biquad 3개로 근사해 `index.html`의 `RES_FILTERS` 값을 얻는다 |
 | `make_icons.py` | PWA 아이콘 생성 |
 | `sensor_*_test.js` | 속도 추정 테스트 |
 | `gear_test.js` | 변속 간격 제한과 블루투스 지연 보상 테스트 |

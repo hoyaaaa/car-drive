@@ -77,15 +77,14 @@ let mode = 'synth'; // 'synth' | 'sample'
 const $ = id => document.getElementById(id);
 let soft = false, wob = 0, startBuf = null, eng = 'off', engT = 0, engOut = null, fxBus = null; // eng: off | starting | on | stopping
 let ctx, master, filter, voices = [], started = false, synth = null, sampleMix, synthMix;
-let gpsSpeed = 0, gpsFixAt = 0, smoothSpeed = 0, prevSpeed = 0, accel = 0, rpm = IDLE, gear = 0, wakeLock = null;
+let holdV = 0, gpsLead = 0, gpsSpeed = 0, gpsFixAt = 0, smoothSpeed = 0, prevSpeed = 0, accel = 0, rpm = IDLE, gear = 0, wakeLock = null;
 let prevHead = null, turnState = 0, latShow = 0, shiftG = null; // turnState: 0 직진, -1 좌, 1 우
-let lastPos = null, prevFix = null, fused = 0, clock = 0, lastShift = -9, rpmDot = 0, overrun = 0, btComp = false;
+let posHist = [], prevFix = null, fused = 0, clock = 0, lastShift = -9, rpmDot = 0, overrun = 0, btComp = false;
 
 // ---- 가속도계 (GPS가 속도 기준, 가속도계는 1Hz 사이를 메우는 보조) ----
 const M = { g: [0, 0, 9.8], sum: [0, 0, 0], n: 0, fAcc: [0, 0, 0], f: [0, 0, 0], cal: 0, ready: false, aS: 0, aSlow: 0, on: false, steady: true,
   lS: 0, lSum: 0, lN: 0, lc: 0, gpsLat: 0 }; // lS: 좌우 가속(센서, 부호 미정), lc: GPS 횡가속과의 상관(부호 학습), gpsLat: GPS 방위 변화로 구한 횡가속(우회전 +)
 const CRANK = 1.25; // 시동음 녹음에서 점화까지 걸리는 시간(초)
-const GPS_LAT = 0.8, GPS_GAIN = 0.45; // GPS 지연(초) / 픽스당 보정 비율 (가속도계 기준, GPS는 드리프트 보정용)
 // GPS 신뢰도: 정확도 10m 이하는 그대로, 25m 이상은 30%만 반영 (그 사이는 선형). 위치 오차가 큰 구간에서 속도가 출렁이지 않게
 const SHIFT_GAP = 1.5; // 변속 최소 간격(초): 임계 rpm 근처에서 기어가 오락가락하지 않게
 const BT_LAT = 0.18; // 블루투스 출력 지연(초): 켜면 소리를 이만큼 앞선 rpm 으로 재생
@@ -303,30 +302,22 @@ function updateAudio(rpm, throttle) {
 // ---- 주행 모델 ----
 function step(dt) {
   clock += dt;
-  const stale = gpsFixAt && performance.now() - gpsFixAt > 5000; // GPS 끊김(터널 등)
-  if (stale) gpsSpeed = 0;
-  const target = $('sim').checked ? $('simSpeed').value / 3.6 : gpsSpeed; // m/s
-  const sim = $('sim').checked, fusing = !sim && M.ready;
-  const still = !sim && !stale && gpsSpeed < 0.5 && Math.abs(M.aSlow) < 0.8; // GPS가 정차를 가리키고 실제 출발 가속이 없을 때만 (끊기면 센서 속도 유지)
-  M.aSlow += (M.aS - M.aSlow) * Math.min(1, dt * 1.5); // 느린 가속 성분 (손떨림·기울임은 평균이 0이라 상쇄됨)
-  if (fusing) { // 가속도계 적분(데드밴드로 노이즈 제거) → GPS가 1Hz로 보정
-    if (still) { // 정차 고정(ZUPT): 손으로 들고 흔들어도 속도가 쌓이지 않게 GPS 0으로 빠르게 끌어당김
-      fused = Math.max(0, fused + M.aSlow * dt);
-      fused += (gpsSpeed - fused) * Math.min(1, dt * 8);
-    } else if (Math.abs(M.aS) > 0.15) fused = Math.max(0, fused + M.aS * dt);
-    if (stale) fused *= Math.exp(-dt * 0.03); // GPS 없이 센서만: 오차가 쌓이지 않게 아주 천천히 감쇠
-    else fused = Math.min(gpsSpeed + 5, Math.max(Math.max(0, gpsSpeed - 5), fused)); // GPS 지연분(최대 ~4m/s)을 넘는 이탈은 센서 오류로 간주
-    smoothSpeed = fused;
-  } else {
-    fused = smoothSpeed;
-    smoothSpeed += (target - smoothSpeed) * Math.min(1, dt * 2); // GPS 1Hz 보간
-  }
+  const stale = gpsFixAt && performance.now() - gpsFixAt > 3000; // GPS 끊김: 정차하면 폰이 갱신을 멈추는 경우가 있어 짧게(3초). 가속도계 보정이 없으니 터널에서도 3초 뒤 0
+  // GPS 끊김(터널 등): 지도가 없어 마지막 속도를 10초 유지한 뒤 15초에 걸쳐 0 으로. 정차는 GPS 갱신(속도 0)으로 판정. 가속도계는 속도에 쓰지 않음
+  if (stale) { const age = (performance.now() - gpsFixAt) / 1000; gpsLead = 0; gpsSpeed = holdV * (age < 10 ? 1 : Math.max(0, 1 - (age - 10) / 15)); }
+  else holdV = gpsSpeed;
+  const target = $('sim').checked ? $('simSpeed').value / 3.6 : gpsSpeed > 0.5 ? Math.max(0, gpsSpeed + gpsLead) : 0; // m/s. gpsLead: GPS 지연(≈0.8초)을 직전 두 픽스의 속도 변화로 앞당김
+  const sim = $('sim').checked;
+  // 속도는 GPS(도플러)만 사용. 가속도계 적분은 정차 중 20~30km/h 가 남는 원인이라 뺐다 — 가속도계는 방향(좌우 회전)에만 사용
+  // 정차: GPS 가 0.5m/s 미만이거나 끊기면(5초) 0 으로 빠르게 수렴, 그 외엔 1Hz GPS 를 부드럽게 보간
+  fused = smoothSpeed;
+  smoothSpeed += (target - smoothSpeed) * Math.min(1, dt * (target < 0.5 ? 4 : 2));
   if (started) { const lb = { off: '시동 걸기', starting: '시동 중…', on: '시동 끄기', stopping: '정지 중…' }[eng]; if ($('start').textContent !== lb) $('start').textContent = lb; }
   const kmh = Math.max(0, smoothSpeed * 3.6);
   accel += (((kmh - prevSpeed) / Math.max(dt, 0.001)) - accel) * Math.min(1, dt * 3); // km/h/s
   prevSpeed = kmh;
-  const throttle = Math.min(1, Math.max(0, fusing ? 0.15 + (still ? M.aSlow : M.aS) / 3 : 0.15 + accel / 15)); // 가속 중이면 스로틀 ↑
-  if (!sim) $('ms').textContent = !M.on ? '가속도계: 없음/대기 (GPS만 사용)' : M.ready ? '가속도계: 활성 (GPS와 융합)' : `가속도계: 보정 중 ${M.cal}/3 (가속·감속하면 학습)`;
+  const throttle = Math.min(1, Math.max(0, 0.15 + accel / 15)); // 가속 중이면 스로틀 ↑ (GPS 속도 변화로만 계산. 가속도계는 방향 전용)
+  if (!sim) $('ms').textContent = !M.on ? '가속도계: 없음/대기 (GPS만 사용)' : M.ready ? '가속도계: 방향 전용 (속도는 GPS)' : `가속도계: 보정 중 ${M.cal}/3 (가속·감속하면 학습)`;
   else $('ms').textContent = '';
 
   { // 주행 방향 상태: 센서 횡가속(부호 학습 완료 시) 또는 GPS 방위 변화. 히스테리시스로 깜빡임 방지
@@ -391,12 +382,18 @@ function startGPS() {
   navigator.geolocation.watchPosition(p => {
     const c = p.coords;
     gpsFixAt = performance.now();
-    if (Number.isFinite(c.speed)) gpsSpeed = Math.max(0, c.speed);
-    else if (lastPos && p.timestamp > lastPos.t) // speed가 null이면 위치 차이로 계산
-    { const v = haversine(lastPos.c, c) / ((p.timestamp - lastPos.t) / 1000) || 0;
-      gpsSpeed = (c.accuracy > 25 || v < 1.5) ? 0 : v; } // 위치 오차(실내/약신호) 지터는 정지로 처리
-    lastPos = { c, t: p.timestamp };
-    if (prevFix && p.timestamp > prevFix.t) calibrate((gpsSpeed - prevFix.v) / ((p.timestamp - prevFix.t) / 1000));
+    if (Number.isFinite(c.speed)) gpsSpeed = Math.max(0, c.speed); // 도플러 속도(지도 앱과 같은 방식)
+    else { // speed가 null이면 최근 8초 위치로 계산. 8초 이동이 정확도 오차 원 안이면 위치 흔들림=정지 (이전: 1초에 1.5m/s 이상이면 속도 → 정차 중 20~30km/h, tools/stop_test.js)
+      posHist.push({ c, t: p.timestamp });
+      while (posHist.length > 1 && (p.timestamp - posHist[0].t > 8000 || posHist[0].t >= p.timestamp)) posHist.shift();
+      const a = posHist[0], acc = c.accuracy ?? 0, dt = (p.timestamp - a.t) / 1000;
+      if (dt >= 3 && acc <= 100 && haversine(a.c, c) > Math.max(6, 1.2 * acc)) { // 움직임 인정 → 속도는 약 3초 전 위치와의 거리로(지연 줄임)
+        const b = posHist.find(h => p.timestamp - h.t <= 3500) || a;
+        gpsSpeed = haversine(b.c, c) / Math.max(1, (p.timestamp - b.t) / 1000);
+      } else gpsSpeed = 0;
+    }
+    gpsLead = prevFix && p.timestamp > prevFix.t && p.timestamp - prevFix.t <= 3000 && gpsSpeed > 0.5 ? Math.max(-3, Math.min(3, (gpsSpeed - prevFix.v) / ((p.timestamp - prevFix.t) / 1000))) * 0.8 : 0;
+    if (prevFix && p.timestamp > prevFix.t && p.timestamp - prevFix.t <= 3000) calibrate((gpsSpeed - prevFix.v) / ((p.timestamp - prevFix.t) / 1000));
     if (Number.isFinite(c.heading) && gpsSpeed > 2 && prevHead && p.timestamp > prevHead.t && p.timestamp - prevHead.t < 3000) { // 방위(시계방향 +) 변화 → 우회전 +
       const dpsi = ((c.heading - prevHead.h + 540) % 360 - 180) * Math.PI / 180;
       M.gpsLat = gpsSpeed * dpsi / ((p.timestamp - prevHead.t) / 1000);
@@ -404,8 +401,6 @@ function startGPS() {
     } else M.gpsLat = 0; // 방위 없음·간격 김·저속이면 마지막 회전값이 남지 않게 0
     prevHead = Number.isFinite(c.heading) ? { h: c.heading, t: p.timestamp } : null;
     prevFix = { v: gpsSpeed, t: p.timestamp };
-    // GPS는 약 GPS_LAT초 늦은 값 → 그 사이의 가속도계 가속을 더해 현재 속도로 환산한 뒤, 가속도계 속도를 약하게만 보정
-    if (M.ready) fused += (gpsSpeed + M.aS * GPS_LAT - fused) * GPS_GAIN;
     $('st').textContent = `GPS 정확도 ±${Math.round(c.accuracy ?? 0)}m`;
   }, e => { $('st').textContent = 'GPS 오류: ' + e.message; },
   { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
@@ -451,7 +446,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && started && 'wakeLock' in navigator)
     navigator.wakeLock.request('screen').then(w => wakeLock = w).catch(() => {});
 });
-const APP_VER = 'v10'; // sw.js 의 VER 과 항상 같이 올릴 것 (화면에 표시되는 실행 중 버전)
+const APP_VER = 'v11'; // sw.js 의 VER 과 항상 같이 올릴 것 (화면에 표시되는 실행 중 버전)
 if ($('ver')) $('ver').textContent = '버전 ' + APP_VER;
 // 업데이트: 새 서비스워커가 받아지면(skipWaiting+claim) 버튼이 "새 버전 적용"으로 바뀌고, 누르면 다시 불러온다 (주행 중 소리가 끊기지 않게 자동 새로고침은 하지 않음)
 if ('serviceWorker' in navigator && $('upd')) {
