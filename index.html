@@ -137,6 +137,7 @@ const PATTERNS = { // Shift patterns: normal (shifts at low rpm like an automati
 let shiftMode = 'normal', AUTO = PATTERNS.normal;
 try { const m = localStorage.getItem('shift'); if (Object.hasOwn(PATTERNS, m)) { shiftMode = m; AUTO = PATTERNS[m]; } } catch (e) {}
 const SAMPLE_GAIN = 2.2; // loops are cut at -25 dBFS (band RMS, tools/loops.tsv) -> +7 dB
+const APP_VER = 'v28'; // always bump together with VER in sw.js (running version shown on screen)
 let mode = 'resyn'; // 'resyn' (rebuilt from per-loop order tables) | 'sample' (loops) | 'synth'
 const MODES = ['resyn', 'sample', 'synth'], MODE_TX = { resyn: '소리: 재합성', sample: '소리: 샘플', synth: '소리: 합성' };
 
@@ -595,7 +596,7 @@ if (engineIds().length > 1) { $('engine').style.display = ''; $('engine').textCo
 // Lock screen / car display / steering wheel button integration (iOS treats it as a media session while the silent <audio> is playing)
 if ('mediaSession' in navigator) {
   try {
-    navigator.mediaSession.metadata = new MediaMetadata({ title: '엔진 사운드', artist: 'PocketV8', artwork: [{ src: 'icon-512.png', sizes: '512x512', type: 'image/png' }] });
+    navigator.mediaSession.metadata = new MediaMetadata({ title: '엔진 사운드', artist: 'PocketV8', artwork: [{ src: 'icon-512.png?v=' + APP_VER, sizes: '512x512', type: 'image/png' }, { src: 'icon-192.png?v=' + APP_VER, sizes: '192x192', type: 'image/png' }] });
     navigator.mediaSession.setActionHandler('play', () => { if (started && eng === 'off') startEngine(); });
     navigator.mediaSession.setActionHandler('pause', () => { if (eng === 'on') stopEngine(); });
     const tog = () => { if (ctx) setMode(nextMode()); };
@@ -624,7 +625,6 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && started && 'wakeLock' in navigator)
     navigator.wakeLock.request('screen').then(w => wakeLock = w).catch(() => {});
 });
-const APP_VER = 'v27'; // always bump together with VER in sw.js (running version shown on screen)
 if ($('ver')) $('ver').textContent = '버전 ' + APP_VER;
 if ($('hver')) $('hver').textContent = APP_VER; // version on the main screen
 // Update: when a new service worker is fetched (skipWaiting+claim) the page reloads by itself, but only while the engine is off (never cuts the sound while driving);
