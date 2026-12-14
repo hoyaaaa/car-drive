@@ -145,7 +145,7 @@ async function startMotion() {
 
 // ---- 오디오 ----
 let volNode = null;
-const VOL_BASE = 1.4; // 슬라이더 100% = 이 배율 (150%는 1.5배 더 큼, 마지막 소프트 클리퍼가 천장 보장)
+const VOL_BASE = 0.5; // 슬라이더 100% = 이 배율. 이전 1.4 는 리미터 보상 게인과 겹쳐 출력이 RMS -5dBFS·크레스트 4dB 로 포화(카플레이 차량 앰프에서 찢어짐). 0.5 = 피크 -3.4·RMS -12dBFS·크레스트 8.5dB, 150% 도 천장(tanh)이 보장
 function setVol() {
   const v = +$('vol').value; $('volv').textContent = v + '%';
   try { localStorage.setItem('vol', v); } catch (e) {}
@@ -451,7 +451,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && started && 'wakeLock' in navigator)
     navigator.wakeLock.request('screen').then(w => wakeLock = w).catch(() => {});
 });
-const APP_VER = 'v9'; // sw.js 의 VER 과 항상 같이 올릴 것 (화면에 표시되는 실행 중 버전)
+const APP_VER = 'v10'; // sw.js 의 VER 과 항상 같이 올릴 것 (화면에 표시되는 실행 중 버전)
 if ($('ver')) $('ver').textContent = '버전 ' + APP_VER;
 // 업데이트: 새 서비스워커가 받아지면(skipWaiting+claim) 버튼이 "새 버전 적용"으로 바뀌고, 누르면 다시 불러온다 (주행 중 소리가 끊기지 않게 자동 새로고침은 하지 않음)
 if ('serviceWorker' in navigator && $('upd')) {
