@@ -102,6 +102,9 @@ If the cylinder count is not 4, give the analysis tools `CYL=6` (firing frequenc
 | engine order | dominant 20-1500 Hz peak is not a (half-)integer multiple of the firing frequency (WARN if not 1x) |
 | whistles | narrow peak (>25 dB over the louder neighbour side, 2-10.5 kHz) that is not an engine order |
 | loudness | A-weighted level more than 3 dB off the 1.5 dB per 1000 rpm curve |
+| engine vs engine | curve offsets of the engines differ by more than 3 dB (the loudness curve is anchored per engine, so this catches an engine that is globally louder/quieter) |
+
+Engine-to-engine loudness (v38, measured, not by ear): steady-speed renders at 25-125 km/h give A-weighted levels s2000 -33.2..-34.5, gt86 -33.5..-36.1, supra -33.2..-36.3 dB, i.e. within ~1.5 dB, so no per-engine `level` gain exists. Raw RMS differs by up to 6 dB between engines but is dominated by bass and says nothing about perceived loudness — never compare engines by RMS. Real cars differ in loudness; we deliberately keep the engines about equal rather than invent differences.
 
 Every new problem found by ear or measurement (like the ticks) must become a check here, in the same commit as the fix. `--soft` turns FAILs of listed engines into WARN (not used now: all three engines are normalised since v38; use it only while adding a new engine).
 
