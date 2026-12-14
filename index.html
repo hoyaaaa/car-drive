@@ -373,7 +373,7 @@ async function loadVoices() { // (re)build the looping sample voices for the cur
 // Re-synthesis from the recording: per loop, one oscillator carries that loop's measured half-order amplitudes (harmonics of rpm/120 Hz) and band-passed
 // noise carries the residual (non-harmonic) power per band (tools: pv8 mkorders). Neighbouring loops are blended like the sample voices, but only the
 // engine's own orders exist, so whistles/room noise/loop repetition of the recording are gone.
-const RES_BANDS = [[1, 8], [9, 24], [25, 99]], RES_JIT = [1, 1.8, 3], RES_AMP = [0.1, 0.25, 0.4];
+const RES_BANDS = [[1, 8], [9, 24], [25, 99]], RES_JIT = [1, 1, 1], RES_AMP = [0.06, 0.1, 0.12]; // same rpm jitter for every band: harmonic n wanders n times as far, so >1 made the high orders warble like radio static (v26 had 1/1.8/3)
 let wobBand = [0, 0, 0], wobAmp = [0, 0, 0];
 function dropRes() { if (rs) { try { rs.osc.forEach(o => o.stop()); rs.ns.stop(); rs.root.disconnect(); } catch (e) {} rs = null; } }
 function buildRes(c, tab) {
@@ -437,7 +437,7 @@ function updateAudio(rpm, throttle) {
   const hi = lo + 1;
   const f = Math.min(1, Math.max(0, (rpm - LOOP_RPM[lo]) / (LOOP_RPM[hi] - LOOP_RPM[lo])));
   if (rs && rs.tab.rpm.length === LOOP_RPM.length) {
-    for (let b = 0; b < 3; b++) { wobBand[b] += (Math.random() * 2 - 1 - wobBand[b]) * 0.15; wobAmp[b] += (Math.random() * 2 - 1 - wobAmp[b]) * 0.25; } // independent per band
+    for (let b = 0; b < 3; b++) { wobBand[b] += (Math.random() * 2 - 1 - wobBand[b]) * 0.06; wobAmp[b] += (Math.random() * 2 - 1 - wobAmp[b]) * 0.1; } // independent per band
     const nr = rs.tab.noiseRms;
     rs.osc.forEach((o, k) => o.frequency.setTargetAtTime(rpm / 120 * (1 + JITTER * RES_JIT[k % 3] * wobBand[k % 3]), t, 0.03));
     rs.tg.forEach((g, k) => { const i = (k / 3) | 0; g.gain.setTargetAtTime((i === lo ? 1 - f : i === hi ? f : 0) * (1 + RES_AMP[k % 3] * wobAmp[k % 3]), t, 0.05); }); // coherent tones: linear (not equal-power) blend
@@ -624,7 +624,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && started && 'wakeLock' in navigator)
     navigator.wakeLock.request('screen').then(w => wakeLock = w).catch(() => {});
 });
-const APP_VER = 'v26'; // always bump together with VER in sw.js (running version shown on screen)
+const APP_VER = 'v27'; // always bump together with VER in sw.js (running version shown on screen)
 if ($('ver')) $('ver').textContent = '버전 ' + APP_VER;
 if ($('hver')) $('hver').textContent = APP_VER; // version on the main screen
 // Update: when a new service worker is fetched (skipWaiting+claim) the page reloads by itself, but only while the engine is off (never cuts the sound while driving);
