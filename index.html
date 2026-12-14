@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
-<title>Car Drive Sound</title>
+<title>Pocket V8</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="theme-color" content="#111111">
@@ -36,7 +36,8 @@
   <button id="start">시동 걸기</button>
   <div style="margin:8px 0">🔊 볼륨 <input type="range" id="vol" min="0" max="150" value="100" style="width:60%;vertical-align:middle"> <span id="volv">100%</span></div>
   <button id="soft" style="background:#456;font-size:16px;padding:10px 20px">음색: 선명</button>
-  <button id="mode" style="background:#456;font-size:16px;padding:10px 20px">소리: 합성(S2000)</button>
+  <button id="engine" style="display:none;background:#456;font-size:16px;padding:10px 20px"></button>
+  <button id="mode" style="background:#456;font-size:16px;padding:10px 20px">소리: 합성(S2000 직렬4기통)</button>
   <label><input type="checkbox" id="bt"> 블루투스 지연 보상 (소리가 늦게 들릴 때)</label>
   <label><input type="checkbox" id="sim"> 시뮬레이터 (GPS 대신 슬라이더)</label>
   <div id="ver" style="font-size:12px;color:#888"></div>
@@ -49,9 +50,26 @@
 // ---- 설정 ----
 const LOOPS = 6;
 const NOMINAL_RPM = [1000, 2000, 3000, 4200, 5400, 6500]; // loop0~5 대략적 기준 RPM (귀로 조정)
-// S2000 기준 (실내 영상 분석: 풀가속 시 ~8600rpm에서 변속 → ~7150~7450rpm으로 낙하, 점화 피치 = rpm/30 Hz)
-const KMH_PER_KRPM = [7.2, 11, 15.2, 19.4, 23.2, 27.8]; // 기어별 1000rpm당 km/h (추정, 상위 기어는 영상과 일치)
-const IDLE = 900, REDLINE = 9000;
+// 엔진 프로필: 엔진을 추가하려면 여기에 항목만 늘리면 된다 (측정 방법은 tools/README.md).
+//  kmhPerKrpm 기어별 1000rpm당 km/h · idle/redline rpm · orderDb 엔진 1차(rpm/60 Hz) 대비 차수별 세기(dB, orderRef rpm 에서 측정)
+//  res 차체·배기 고정 공명 biquad [type, Hz, Q, dB] — rpm 이 변해도 주파수는 그대로. 낮은 rpm 일수록 높은 차수가 공명 언덕 안에 들어와 상대적으로 세진다.
+const ENGINES = {
+  s2000: { // 실내 영상 분석: 풀가속 시 ~8600rpm에서 변속 → ~7150~7450rpm으로 낙하, 점화 피치 = rpm/30 Hz
+    name: 'S2000 직렬4기통',
+    kmhPerKrpm: [7.2, 11, 15.2, 19.4, 23.2, 27.8], // 추정, 상위 기어는 영상과 일치
+    idle: 900, redline: 9000,
+    orderRef: 8000, // orderDb 를 측정한 rpm(7000~8800 의 중간). 이 rpm 에서는 필터를 걸어도 기존 소리와 같도록 필터 응답만큼 미리 뺀다
+    orderDb: [-17,0,-17,-22,-24,-25,-31,-34,-38,-38,-39,-40,-42,-42,-43,-44,-46,-47,-48,-48,-49,-49,-49,-50,-51,-51,-52,-54,-54,-55,-55,-55,-54,-54,-55,-57], // 7000~8800rpm 분석값
+    res: [['lowshelf', 106, 2.0, -1.7], ['peaking', 776, 1.99, 5.2], ['highshelf', 1801, 0.96, -7.2]], // 기준 영상(S2000-A 3100~8800rpm)에서 tools/resonance.py 로 분리 측정하고 tools/fit_filters.py 로 biquad 3개에 맞춘 값 (근사오차 1.0dB)
+  },
+};
+let engineId = 's2000', KMH_PER_KRPM, IDLE, REDLINE, ORDER_DB, RES_FILTERS, ORDER_REF_RPM;
+function applyEngine(id) {
+  const e = ENGINES[id]; if (!e) return;
+  engineId = id; KMH_PER_KRPM = e.kmhPerKrpm; IDLE = e.idle; REDLINE = e.redline; ORDER_DB = e.orderDb; RES_FILTERS = e.res; ORDER_REF_RPM = e.orderRef;
+}
+try { applyEngine(localStorage.getItem('engine')); } catch (e) {}
+if (!KMH_PER_KRPM) applyEngine(engineId);
 // 변속 패턴은 오토로 고정: 앱은 속도로 기어를 추정할 뿐이라 실제 차(수동 포함)의 변속과 싱크를 맞출 수 없으므로, 오토처럼 낮은 rpm 에서 부드럽게 변속한다
 const AUTO = { up: t => 2000 + t * 3500, down: 1200, cruiseMin: 1500, kickMax: 2500 }; // 오토 패턴: 가볍게 2500rpm, 풀가속 ~5500rpm 에서 변속
 let mode = 'synth'; // 'synth' | 'sample'
@@ -195,13 +213,10 @@ async function initAudio() {
 
 // 합성 엔진: 엔진 1차 주파수(rpm/60 Hz) 하나에 실측 차수별 세기를 얹음 (S2000 실내 영상 7000~8800rpm 분석값, dB)
 const NOISE_K = 4; // 차수 사이 광대역 잡음 세기 (tools/compare.sh 로 영상과 맞춤)
-const ORDER_DB = [-17,0,-17,-22,-24,-25,-31,-34,-38,-38,-39,-40,-42,-42,-43,-44,-46,-47,-48,-48,-49,-49,-49,-50,-51,-51,-52,-54,-54,-55,-55,-55,-54,-54,-55,-57];
 // 차체·배기 고정 공명: rpm 이 변해도 주파수는 그대로. 낮은 rpm 일수록 높은 차수가 이 언덕(700~1100Hz) 안에 들어와 상대적으로 세진다.
 // 기준 영상(S2000-A 3100~8800rpm)에서 tools/resonance.py 로 분리 측정하고 tools/fit_filters.py 로 biquad 3개에 맞춘 값 (근사오차 1.0dB)
-const RES_FILTERS = [['lowshelf', 106, 2.0, -1.7], ['peaking', 776, 1.99, 5.2], ['highshelf', 1801, 0.96, -7.2]];
 const JITTER = 0.012, LOAD_DB = 5.5, OVER_DB = 6, LOW_DB = 8, HIGH_DB = 7; // 회전 변동 비율 / 가속-정속 6~12차 차이 / 감속 3차 이상 증가 / 3500rpm 부근 6차 이상·13차 이상 보정 (dB) — tools/loadsplit.py 측정값
 const t_set = (n, f, g, t) => { n.frequency.setTargetAtTime(f, t, 0.05); n.gain.setTargetAtTime(g, t, 0.1); };
-const ORDER_REF_RPM = 8000; // ORDER_DB 를 측정한 rpm(7000~8800 의 중간). 이 rpm 에서는 필터를 걸어도 기존 소리와 같도록 필터 응답만큼 미리 뺀다
 function initSynth() {
   const resNodes = RES_FILTERS.map(([type, f, Q, gain]) => {
     const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = Q; n.gain.value = gain; return n;
@@ -228,15 +243,24 @@ function initSynth() {
   const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.7; // 위쪽으로 가파르게 감소
   ns.connect(bp).connect(lp).connect(gn).connect(synthMix);
   o1.start(); ns.start();
-  synth = { o1, g1, gn, bp, lp, shLoad, shHigh, shOver };
+  synth = { o1, ns, g1, gn, bp, lp, shLoad, shHigh, shOver };
 }
+function setEngine(id) { // 엔진 바꾸기: 합성 그래프를 새 프로필로 다시 만든다 (옛 발진기는 정지)
+  if (!ENGINES[id] || id === engineId) return;
+  applyEngine(id); try { localStorage.setItem('engine', id); } catch (e) {}
+  if (ctx && synth) { try { synth.o1.stop(); synth.ns.stop(); } catch (e) {} initSynth(); }
+  rpm = Math.min(REDLINE, Math.max(IDLE, rpm)); gear = Math.min(gear, KMH_PER_KRPM.length - 1);
+  setModeLabel();
+}
+const engineIds = () => Object.keys(ENGINES);
+const setModeLabel = () => { $('mode').textContent = mode === 'synth' ? '소리: 합성(' + ENGINES[engineId].name + ')' : '소리: 샘플(CC0 루프)'; };
 function setMode(m) {
   mode = m;
   try { localStorage.setItem('mode', m); } catch (e) {}
   const t = ctx.currentTime;
   sampleMix.gain.setTargetAtTime(m === 'sample' ? 1 : 0, t, 0.05);
   synthMix.gain.setTargetAtTime(m === 'synth' ? 0.5 : 0, t, 0.05);
-  $('mode').textContent = m === 'synth' ? '소리: 합성(S2000)' : '소리: 샘플(레이싱카)';
+  setModeLabel();
 }
 
 // 변속 효과: 얕은 토크 저하만 (기준 영상 실측 변속 음량 하락 평균 -1dB. 점화 컷·팝 없음, tools/RESEARCH.md §4)
@@ -393,11 +417,12 @@ $('vol').oninput = setVol; setVol();
 try { soft = localStorage.getItem('soft') === '1'; } catch (e) {}
 if ($('soft')) { $('soft').textContent = soft ? '음색: 부드럽게' : '음색: 선명'; $('soft').onclick = () => { soft = !soft; $('soft').textContent = soft ? '음색: 부드럽게' : '음색: 선명'; try { localStorage.setItem('soft', soft ? 1 : 0); } catch (e) {} }; }
 try { const m = localStorage.getItem('mode'); if (m === 'synth' || m === 'sample') mode = m; } catch (e) {}
-$('mode').textContent = mode === 'synth' ? '소리: 합성(S2000)' : '소리: 샘플(레이싱카)';
+setModeLabel();
+if (engineIds().length > 1) { $('engine').style.display = ''; $('engine').textContent = '엔진: ' + ENGINES[engineId].name; $('engine').onclick = () => { const ids = engineIds(); setEngine(ids[(ids.indexOf(engineId) + 1) % ids.length]); $('engine').textContent = '엔진: ' + ENGINES[engineId].name; }; }
 // 잠금화면·차량 화면·핸들 버튼 연동 (무음 <audio> 가 재생 중일 때 iOS 가 미디어 세션으로 인식)
 if ('mediaSession' in navigator) {
   try {
-    navigator.mediaSession.metadata = new MediaMetadata({ title: '엔진 사운드', artist: 'Car Drive Sound', artwork: [{ src: 'icon-512.png', sizes: '512x512', type: 'image/png' }] });
+    navigator.mediaSession.metadata = new MediaMetadata({ title: '엔진 사운드', artist: 'Pocket V8', artwork: [{ src: 'icon-512.png', sizes: '512x512', type: 'image/png' }] });
     navigator.mediaSession.setActionHandler('play', () => { if (started && eng === 'off') startEngine(); });
     navigator.mediaSession.setActionHandler('pause', () => { if (eng === 'on') stopEngine(); });
     const tog = () => { if (ctx) setMode(mode === 'synth' ? 'sample' : 'synth'); };
@@ -426,7 +451,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && started && 'wakeLock' in navigator)
     navigator.wakeLock.request('screen').then(w => wakeLock = w).catch(() => {});
 });
-const APP_VER = 'v8'; // sw.js 의 VER 과 항상 같이 올릴 것 (화면에 표시되는 실행 중 버전)
+const APP_VER = 'v9'; // sw.js 의 VER 과 항상 같이 올릴 것 (화면에 표시되는 실행 중 버전)
 if ($('ver')) $('ver').textContent = '버전 ' + APP_VER;
 // 업데이트: 새 서비스워커가 받아지면(skipWaiting+claim) 버튼이 "새 버전 적용"으로 바뀌고, 누르면 다시 불러온다 (주행 중 소리가 끊기지 않게 자동 새로고침은 하지 않음)
 if ('serviceWorker' in navigator && $('upd')) {

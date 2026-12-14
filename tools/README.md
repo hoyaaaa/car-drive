@@ -56,6 +56,9 @@ node tools/gear_test.js index.html           # 변속 헌팅(SHIFT_GAP) + 블루
 | `RESEARCH.md` | **레이싱 게임·합성 연구 조사 + 측정 결과** |
 | `REFERENCES.md` | **사용한 유튜브 영상 목록 (새로 쓰면 추가)** |
 
+## 엔진 추가
+`index.html` 의 `ENGINES` 표에 항목 하나를 추가한다 (`kmhPerKrpm`, `idle/redline`, `orderRef`, `orderDb`, `res`). 영상 하나로 `resonance.py` → `fit_filters.py` 순서로 `orderDb`·`res` 를 뽑고, 같은 `compare.sh` 로 차수별 차이를 확인한다. 항목이 2개 이상이면 화면에 "엔진" 선택 버튼이 나타난다.
+
 ## 한계
 - 주 기준은 영상 1개(S2000-A)라 그 영상의 녹음 환경(마이크, 실내 공명)에 종속된다. 보조 영상(S2000-F)은 중회전 차수 구성이 주 영상과 방향이 달라(차·배기·마이크 차이로 추정) 튜닝에 쓰지 않고 참고만 했다.
 - 시동음 참고 영상 4개는 실내/외부 시점이 불확실하다.

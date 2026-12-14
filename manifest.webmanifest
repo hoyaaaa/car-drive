@@ -1,7 +1,7 @@
 {
-  "name": "Car Drive Sound",
-  "short_name": "Drive Sound",
-  "description": "GPS와 가속도 센서로 S2000 엔진음을 재생",
+  "name": "Pocket V8",
+  "short_name": "Pocket V8",
+  "description": "GPS와 가속도 센서로 속도에 맞춰 엔진음을 재생",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
