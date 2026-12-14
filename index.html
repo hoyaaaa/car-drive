@@ -103,7 +103,7 @@ const ENGINES = {
     name: 'S2000 직렬4기통',
     kmhPerKrpm: [7.2, 11, 15.2, 19.4, 23.2, 27.8], // estimated; upper gears match the video
     idle: 900, redline: 9000,
-    loops: [1610, 1890, 3080, 3560, 4310, 4710, 4970, 5670, 6420, 6920, 7440, 8130],
+    loops: [1640, 1890, 3080, 3560, 4310, 4710, 4970, 5670, 6420, 6920, 7440, 8130],
     fire: 2, // ignition order = cylinders / 2 (4-cyl: 2nd order)
     halfDb: [-11.1,-19.1,-19.2,-31.6,-47.1,-33.3,-29,-33.6,-38.2], // half-order levels 0.5,1.5,...,8.5 (dB, tuned so the measured half-order strengths match the fingerprint; the wave is un-normalized and scaled by HALF_K, so the numbers are not literally relative to the dominant order; measured from real-car video at 7600~8800rpm - cars/s2000.json). Four-stroke combustion variation puts energy between integer orders too
     orderRef: 8000, // rpm at which orderDb was measured (middle of 7000~8800). At this rpm the filter response is pre-subtracted so the sound matches the original with the filter applied
@@ -148,7 +148,7 @@ const PATTERNS = { // Shift patterns: normal (shifts at low rpm like an automati
 let shiftMode = 'normal', AUTO = PATTERNS.normal;
 try { const m = localStorage.getItem('shift'); if (Object.hasOwn(PATTERNS, m)) { shiftMode = m; AUTO = PATTERNS[m]; } } catch (e) {}
 const SAMPLE_GAIN = 2.2; // loops are cut at -25 dBFS (band RMS, tools/loops.tsv) -> +7 dB
-const APP_VER = 'v36'; // always bump together with VER in sw.js (running version shown on screen)
+const APP_VER = 'v37'; // always bump together with VER in sw.js (running version shown on screen)
 let mode = 'sample'; // 'resyn' (rebuilt from per-loop order tables) | 'sample' (loops) | 'synth'
 const MODES = ['sample'], // synthesis modes are disabled: samples only
    MODE_TX = { resyn: '소리: 재합성', sample: '소리: 샘플', synth: '소리: 합성' };

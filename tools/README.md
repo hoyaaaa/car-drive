@@ -85,6 +85,7 @@ If the cylinder count is not 4, give the analysis tools `CYL=6` (firing frequenc
 
 1. `pv8 mkloops tools/loops.tsv` — cuts `audio/<car>/loop*.wav` (raw RMS is equalised only, which says nothing about perceived loudness).
 2. Check each loop's FFT peak: it must sit at rpm/30 Hz (4-cyl) or rpm/20 Hz (6-cyl). Fixed-frequency whistles (not an engine order) are removed with `python3 tools/lowpass_loops.py audio/<car> loopN:cutoffHz loopM:loHz-hiHz ...`; re-check narrow peaks afterwards.
+2b. Tick check: high-pass >300 Hz, 2 ms RMS envelope, max/median must stay below ~7 (clean loops 1.4-6.6; the first S2000 loop had 15.6 = 7 audible ticks from the recording and was re-cut). Choose a start with `pv8 rpmtrack` + this metric over 1.3 s windows, not by rpm alone.
 3. `python3 tools/loudness_loops.py audio/<car> rpm0 rpm1 ...` — sets A-weighted loudness to a curve rising 1.5 dB per 1000 rpm and never raises a loop. **Mandatory for every engine**: loops with mid-range content (e.g. S2000 3080 rpm, +9 dB) otherwise sound much louder than bass-heavy neighbours although their RMS is equal. Run it after step 2 and after any re-cut (mkloops overwrites the files).
 4. `pv8 mkorders ...` last (noiseRms depends on the final levels), then check a ramp render (`g_r`-style, per-second RMS): no step above ~4 dB except at gear changes.
 5. Randomisation in `index.html` (`grainVoice`, `updateAudio`) may only lower the level (per-voice 0.9-1.0, per-grain 0.7-1.0); never let randomness exceed full scale.
