@@ -35,7 +35,7 @@ Runs the actual `step()`, GPS callback, and acceleration path of `index.html` ag
 node tools/sensor_track_test.js index.html   # driving speed tracking error (assumes GPS 0.8 s delay and noise)
 node tools/sensor_hand_test.js index.html    # speed false positives when picking up and shaking the phone while stopped
 BADGPS=1 node tools/sensor_track_test.js index.html   # includes a 20~40 s segment with GPS accuracy 30m and large speed error
-node tools/gear_test.js index.html           # shift hunting (SHIFT_GAP) + Bluetooth latency compensation range (choose a combination with ENGINE=gt3 SHIFT=sport)
+node tools/gear_test.js index.html           # shift hunting (SHIFT_GAP) + Bluetooth latency compensation range (choose a combination with ENGINE=gt86 SHIFT=sport)
 ```
 Latest result: tracking error (after correction) RMS 0.18 m/s, hand-shake false positives max 2.4 km/h, mean 0.2 km/h. Not yet verified with a real phone or road.
 
@@ -61,7 +61,7 @@ Latest result: tracking error (after correction) RMS 0.18 m/s, hand-shake false 
 | `REFERENCES.md` | **List of YouTube videos used (add new ones when used)** |
 
 ## Adding an engine
-If the cylinder count is not 4, give the analysis tools `CYL=6` (firing frequency = rpm/(120/CYL) Hz) and, if needed, `ORD0` (the order index used as the 0dB reference, default CYL/2−1: 2nd order for 4 cylinders, 3rd order for 6 cylinders) as environment variables. To render an engine, use `ENGINE=gt3 tools/compare.sh …`. Add one entry to the `ENGINES` table in `index.html` (`kmhPerKrpm`, `idle/redline`, `orderRef`, `orderDb`, `res`). From one video, extract `orderDb` and `res` by running `resonance.py` → `fit_filters.py` in that order, and check the per-order differences with the same `compare.sh`. When there are two or more entries, an "engine" selection button appears on screen.
+If the cylinder count is not 4, give the analysis tools `CYL=6` (firing frequency = rpm/(120/CYL) Hz) and, if needed, `ORD0` (the order index used as the 0dB reference, default CYL/2−1: 2nd order for 4 cylinders, 3rd order for 6 cylinders) as environment variables. To render an engine, use `ENGINE=gt86 tools/compare.sh …`. Add one entry to the `ENGINES` table in `index.html` (`kmhPerKrpm`, `idle/redline`, `orderRef`, `orderDb`, `res`). From one video, extract `orderDb` and `res` by running `resonance.py` → `fit_filters.py` in that order, and check the per-order differences with the same `compare.sh`. When there are two or more entries, an "engine" selection button appears on screen.
 
 ## Limitations
 - The main reference is a single video (S2000-A), so it depends on that video's recording environment (microphone, cabin resonance). The secondary video (S2000-F) has a mid-rpm order composition that differs in direction from the main video (presumably due to differences in car, exhaust, and microphone), so it was used only for reference and not for tuning.
@@ -79,8 +79,12 @@ If the cylinder count is not 4, give the analysis tools `CYL=6` (firing frequenc
 - `pv8 rpmtrack REF.wav T0 T1 [CYL]` prints `time rpm` to find steady segments (min trackable rpm: ~1200 for 4-cyl, ~800 for 6-cyl).
 - `pv8 mkloops tools/loops.tsv` builds the loops (see `audio/SOURCES.md` for processing). Add a source video to `REFERENCES.md` and `audio/SOURCES.md` whenever a loop is cut from it.
 - The old rule "source audio never goes into `audio/`" no longer applies to these loops; `tools/work/` itself is still never committed.
-- `realism_ci.sh` still gates the synth (`mode=synth`); the sample mode scores lower on the fingerprint (v24 seed 11: s2000 92.7%, gt3 82.0%) because the loops are real recordings, not tuned to it.
+- `realism_ci.sh` still gates the synth (`mode=synth`); the sample mode scores lower on the fingerprint (v24 seed 11: s2000 92.7%, gt3 82.0% (gt3 removed in v29)) because the loops are real recordings, not tuned to it.
 
 ## Re-synthesis tables (v26)
 
 `pv8 mkorders OUT.json rpm1 loop1.wav rpm2 loop2.wav ...` writes per-loop half-order amplitudes (`tone`), residual band RMS (`noiseRms`) and band `edges`. The loop rpm list is the `loopRpm:` line printed by `pv8 mkloops`. `index.html` `buildRes` turns the tables into 3 oscillators per loop (half-orders 1-8 / 9-24 / 25+, independent jitter) plus 14 cascaded band-pass noise bands. Modes: `resyn` (default) / `sample` / `synth`; `tools/render.html?mode=resyn|sample|synth`. Check a render with `bash`-driven `pv8 realism check` as before (the CI gate stays on `mode=synth`).
+
+## Finding new car sources
+
+`tools/screen_sources.py DIR` screens downloaded mono wavs for clean engine pitch lines (tonal %, hiss ratio, sweep). It is only a first filter: a candidate counts only after its loops are cut (`pv8 mkloops`) and measured (`pv8 mkorders` tonal % per loop) and match or beat the current loops. The full procedure and the list of rejected videos live in the project skill `car-source-search` (`.claude/skills/car-source-search/SKILL.md`, not tracked by git).

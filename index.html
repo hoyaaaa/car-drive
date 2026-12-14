@@ -110,16 +110,16 @@ const ENGINES = {
     orderDb: [-13.1,0,-19.1,-28.8,-19.3,-13.4,-23.3,-28.7,-28.1,-27.6,-28.2,-29.5,-31.4,-31.4,-32.5,-33.5,-35.5,-36.5,-37.5,-37.5,-38.5,-38.5,-38.5,-39.5,-44,-44,-45,-47,-47,-48,-48,-48,-47,-47,-48,-50], // analysis values at 7000~8800rpm
     res: [['lowshelf', 106, 2.0, -1.7], ['peaking', 776, 1.99, 5.2], ['highshelf', 1801, 0.96, -7.2]], // measured separately from the reference video (S2000-A 3100~8800rpm) with pv8 resonance, then fitted to 3 biquads with pv8 fit (fit error 1.0dB)
   },
-  gt3: { // Porsche 911 GT3 (992) flat-six 4.0 NA, 9000rpm. Ignition pitch = rpm/20 Hz -> 3rd order is the reference (0dB). Reference video GT3-A (cabin) 108~130s
-    name: '포르쉐 911 GT3 수평대향6기통',
-    kmhPerKrpm: [6.3, 10, 13.8, 17.7, 22, 27, 38.3], // estimated: PDK 7-speed ratios (3.75/2.38/1.72/1.34/1.08/0.88/0.62, from memory) fitted to the video's top-speed section (~8300rpm = 319km/h). Matches the video's shift drop (5th->6th ~1.23x); not verified against a real speedometer
-    idle: 900, redline: 9000,
-    loops: [1490, 2720, 3740, 4580, 5770, 6300, 6540, 7670, 7810, 8260, 8620],
-    fire: 3, // 6-cyl: 3rd order
-    halfDb: [-3,-5,-25.9,-22.6,-15,-24.4,-23.6,-27,-36.1], // 6500~7600rpm measured from video (only 16 frames - cars/gt3.json)
-    orderRef: 8000,
-    orderDb: [-12,-16.8,0,-45.4,-15.2,-17.8,-28.2,-34.4,-36.2,-33.5,-34,-29.5,-37.6,-38.6,-37.6,-38.6,-39.6,-40.6,-43.6,-44.6,-44.6,-46.6,-47.6,-49.6,-55,-55,-56,-56,-56,-56,-57,-57,-57,-57,-57,-57], // S[k] (3rd order = 0) separated with resonance.py + resonance response at 8000rpm. Orders 25+ are outside the analysis range (3.5kHz), so extrapolated
-    res: [['lowshelf', 398, 2.0, 1.7], ['peaking', 631, 1.23, 15.0], ['highshelf', 2113, 1.26, -18.8]], // pv8 fit fit error 1.5dB (H std dev 9.8dB)
+  gt86: { // Toyota GT86 (flat-four 2.0 NA, 7400rpm). Loops from a cabin video (see audio/SOURCES.md). Ignition pitch = rpm/30 Hz -> 2nd order. halfDb/orderDb/res below are S2000 placeholders used only by synth mode (resyn/sample use loops + orders.json)
+    name: '토요타 GT86 수평대향4기통',
+    kmhPerKrpm: [8.0, 13.3, 18.9, 24.0, 29.1, 38.0], // estimated from memory: 6MT ratios 3.626/2.188/1.541/1.213/1.000/0.767, final 4.10, ~1.99m tyre. Not verified against a speedometer
+    idle: 900, redline: 7400,
+    loops: [2810, 3230, 3480, 4160, 4790, 5100, 5660, 6290],
+    fire: 2, // 4-cyl: 2nd order
+    halfDb: [-11.1,-19.1,-19.2,-31.6,-47.1,-33.3,-29,-33.6,-38.2], // half-order levels 0.5,1.5,...,8.5 (dB, tuned so the measured half-order strengths match the fingerprint; the wave is un-normalized and scaled by HALF_K, so the numbers are not literally relative to the dominant order; measured from real-car video at 7600~8800rpm - cars/s2000.json). Four-stroke combustion variation puts energy between integer orders too
+    orderRef: 8000, // rpm at which orderDb was measured (middle of 7000~8800). At this rpm the filter response is pre-subtracted so the sound matches the original with the filter applied
+    orderDb: [-13.1,0,-19.1,-28.8,-19.3,-13.4,-23.3,-28.7,-28.1,-27.6,-28.2,-29.5,-31.4,-31.4,-32.5,-33.5,-35.5,-36.5,-37.5,-37.5,-38.5,-38.5,-38.5,-39.5,-44,-44,-45,-47,-47,-48,-48,-48,-47,-47,-48,-50], // analysis values at 7000~8800rpm
+    res: [['lowshelf', 106, 2.0, -1.7], ['peaking', 776, 1.99, 5.2], ['highshelf', 1801, 0.96, -7.2]], // measured separately from the reference video (S2000-A 3100~8800rpm) with pv8 resonance, then fitted to 3 biquads with pv8 fit (fit error 1.0dB)
   },
 };
 let engineId = 's2000', LOOP_RPM, KMH_PER_KRPM, IDLE, REDLINE, ORDER_DB,  HALF_DB, FIRE, RES_FILTERS, ORDER_REF_RPM;
@@ -137,7 +137,7 @@ const PATTERNS = { // Shift patterns: normal (shifts at low rpm like an automati
 let shiftMode = 'normal', AUTO = PATTERNS.normal;
 try { const m = localStorage.getItem('shift'); if (Object.hasOwn(PATTERNS, m)) { shiftMode = m; AUTO = PATTERNS[m]; } } catch (e) {}
 const SAMPLE_GAIN = 2.2; // loops are cut at -25 dBFS (band RMS, tools/loops.tsv) -> +7 dB
-const APP_VER = 'v28'; // always bump together with VER in sw.js (running version shown on screen)
+const APP_VER = 'v29'; // always bump together with VER in sw.js (running version shown on screen)
 let mode = 'resyn'; // 'resyn' (rebuilt from per-loop order tables) | 'sample' (loops) | 'synth'
 const MODES = ['resyn', 'sample', 'synth'], MODE_TX = { resyn: '소리: 재합성', sample: '소리: 샘플', synth: '소리: 합성' };
 

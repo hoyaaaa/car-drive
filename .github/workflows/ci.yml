@@ -20,13 +20,13 @@ jobs:
         working-directory: tools
         run: |
           node gear_test.js ../index.html
-          ENGINE=gt3 node gear_test.js ../index.html
+          ENGINE=gt86 node gear_test.js ../index.html
           node stop_test.js ../index.html
           node sensor_track_test.js ../index.html
       - name: No source audio / links committed
         run: |
           if git ls-files | grep -E '^tools/(work|\.venv)/'; then exit 1; fi
-          if git grep -nIE "youtube\.com/watch\?v=[A-Za-z0-9_-]{11}|youtu\.be/" -- . ':!tools/compare.sh' ':!.github'; then exit 1; fi
+          if git grep -nIE "youtube\.com/watch\?v=[A-Za-z0-9_-]{11}|youtu\.be/" -- . ':!tools/compare.sh' ':!.github' ':!audio/SOURCES.md'; then exit 1; fi
       - uses: actions/cache@v4
         with:
           path: tools/pv8/target

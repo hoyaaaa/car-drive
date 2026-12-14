@@ -18,9 +18,9 @@ Cut with `pv8 mkloops tools/loops.tsv` (spec = `tools/loops.tsv`): mono, 22.05 k
 | s2000 | [BvjHdaw2OpU](https://www.youtube.com/watch?v=BvjHdaw2OpU) | Honda S2000 ACCELERATION 0-227 km/h 9000 RPM! / AutoTopNL | 89.3 → loop2 (3110 rpm), 139.2 → loop9 (7490), 143.4 → loop10 (8030), 148.3 → loop11 (8500) |
 | s2000 | [Td3Uv2KZuJE](https://www.youtube.com/watch?v=Td3Uv2KZuJE) | S2000 Freeway Pull / channel not recorded | 134.15 → loop3 (3390), 84.3 → loop4 (3800), 120.4 → loop5 (4530), 66.3 → loop6 (4980), 48.2 → loop7 (5690), 40.0 → loop8 (6350) |
 | s2000 | [je7x76lEN5I](https://www.youtube.com/watch?v=je7x76lEN5I) | Honda S2000 quick pull in second and third. / channel not recorded | 16.0 → loop0 (1790), 18.7 → loop1 (2130) |
-| gt3 | [cwtu6lSpX6I](https://www.youtube.com/watch?v=cwtu6lSpX6I) | PORSCHE 911 GT3 992 0-319KMH *INSANE* SOUND by AutoTopNL / AutoTopNL | 41.2 → loop0 (1490 rpm), 85.4 → loop1 (2720), 3.6 → loop2 (3740), 45.3 → loop3 (4580), 135.5 → loop4 (5770), 47.3 → loop5 (6300), 61.3 → loop6 (6540), 94.6 → loop7 (7670), 100.5 → loop8 (7810), 218.4 → loop9 (8260), 92.2 → loop10 (8620) |
+| gt86 | [iGyn4NzmcUU](https://www.youtube.com/watch?v=iGyn4NzmcUU) | 2015 Toyota GT86 - Tomei Type 60S - POV drive with pure sound / Óscar Faraday | 204.8 → loop0 (2810 rpm), 12.9 → loop1 (3230), 58.4 → loop2 (3480), 42.8 → loop3 (4160), 76.0 → loop4 (4790), 194.4 → loop5 (5100), 278.7 → loop6 (5660), 249.8 → loop7 (6290) |
 
-Known limits: below the lowest loop (S2000 ~1790 rpm, GT3 ~1490 rpm) the loop is just played slower, so idle is not a real idle recording. Loop rpm is estimated from the audio (`pv8 rpmtrack`), not read from the car.
+Known limits: the GT86 source (Tomei aftermarket exhaust) has no usable steady window above ~6300 rpm (redline ~7400) or below ~2800 rpm, so those ranges are extrapolated from the nearest loop. The earlier GT3 loops (video cwtu6lSpX6I) were removed in v29. below the lowest loop (S2000 ~1790 rpm, GT86 ~2810 rpm) the loop is just played slower, so idle is not a real idle recording. Loop rpm is estimated from the audio (`pv8 rpmtrack`), not read from the car.
 
 ## Other audio
 

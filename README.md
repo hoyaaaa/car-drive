@@ -15,7 +15,7 @@ PocketV8 is a PWA that reads speed from the phone's GPS and plays an engine soun
 | Engine | Layout |
 |---|---|
 | Honda S2000 | inline-4 |
-| Porsche 911 GT3 | flat-six |
+| Toyota GT86 | flat-four (boxer) |
 
 More engines can be added as entries in the engine profile table.
 
