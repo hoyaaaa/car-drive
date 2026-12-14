@@ -37,3 +37,22 @@ def width(xx, s, t, r, lo, hi, name):
 lo, hi = 6500, 7600
 dyn(tr, rr, 'real'); dyn(ta, ra, 'app')
 width(x[int(t0 * sr):int(t1 * sr)], sr, tr - t0, rr, lo, hi, 'real'); width(xa, sa, ta, ra, lo, hi, 'app')
+
+def flux_by_order(xx, s, t, r, lo, hi, name):
+    """Detrended frame-to-frame std (dB) of each order's level: how much each harmonic 'breathes' independently"""
+    f, tf, Z = stft(xx, s, nperseg=int(s * .5), noverlap=int(s * .4), nfft=s * 2); A = np.abs(Z)
+    ks = (1, 2, 4, 8, 12); L = {k: [] for k in ks}
+    for i, tt in enumerate(tf):
+        rp = np.interp(tt, t, r)
+        if not (lo <= rp < hi) or abs(np.interp(tt + .4, t, r) - np.interp(tt - .4, t, r)) > 250: continue
+        for k in ks:
+            fk = k * rp / 60
+            if fk > s * .4: L[k].append(np.nan); continue
+            m = (f > fk * .97) & (f < fk * 1.03); L[k].append(20 * np.log10(A[m, i].max() + 1e-9))
+    out = []
+    for k in ks:
+        d = np.array(L[k]); d = d[~np.isnan(d)]
+        if len(d) < 8: out.append(f'order{k}: n/a'); continue
+        w = max(3, len(d) // 6) | 1; out.append(f'order{k}: {np.std(d - np.convolve(np.pad(d, w // 2, mode="edge"), np.ones(w) / w, "valid")):.2f}')
+    print(f'{name:5s} level fluctuation dB (std)  ' + '  '.join(out))
+flux_by_order(x[int(t0 * sr):int(t1 * sr)], sr, tr - t0, rr, lo, hi, 'real'); flux_by_order(xa, sa, ta, ra, lo, hi, 'app')

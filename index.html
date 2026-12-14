@@ -301,6 +301,7 @@ async function initAudio() {
 const NOISE_K = 4; // broadband noise level between orders (matched to the video with tools/compare.sh)
 // Fixed body/exhaust resonance: frequency stays put as rpm changes. At lower rpm, higher orders fall inside this hump (700~1100Hz) and get relatively louder.
 // measured separately from the reference video (S2000-A 3100~8800rpm) with tools/resonance.py, then fitted to 3 biquads with tools/fit_filters.py (fit error 1.0dB)
+const BANDS = [[1, 3], [3, 9], [9, 99]], BAND_AM = [0.35, 0.3, 0.12], BAND_RATE = [0.06, 0.06, 0.08], BAND_C = [1, 1, 0.92], wb = [0, 0, 0]; // order bands (imag index = order number: 1-2 / 3-8 / 9+) / their amplitude fluctuation (relative std of a unit-variance random walk) and its per-frame rate (slow: ~0.3 s correlation)
 const NOISE_AM = 0.3, SLEW_UP = 3500, SLEW_DN = 4500, ROAD_K = 0.015, WIND_K = 0.006; // ignition-noise AM depth / synth rpm slew limits (rpm/s; real engines cannot rev instantly, instant pitch tracking sounds like a laser) / road+wind levels
 const JITTER = 0.012, LOAD_DB = 5.5, OVER_DB = 6, LOW_DB = 8, HIGH_DB = 7; // rpm jitter ratio / accel-vs-cruise gap for orders 6~12 / increase for orders 3+ on decel / corrections near 3500rpm for orders 6+ and 13+ (dB) - values measured with tools/loadsplit.py
 const t_set = (n, f, g, t) => { n.frequency.setTargetAtTime(f, t, 0.05); n.gain.setTargetAtTime(g, t, 0.1); };
@@ -313,8 +314,13 @@ function initSynth() {
   const resp = new Float32Array(fk.length).fill(1);
   resNodes.forEach(n => { n.getFrequencyResponse(fk, mag, ph); mag.forEach((m, i) => resp[i] *= m); });
   ORDER_DB.forEach((db, k) => imag[k + 1] = Math.pow(10, db / 20) / resp[k]);
-  const wave = ctx.createPeriodicWave(new Float32Array(imag.length), imag);
-  const o1 = ctx.createOscillator(); o1.setPeriodicWave(wave);
+  // The order series is split into bands (low / mid / high orders), each its own oscillator + gain, so each band's amplitude can fluctuate independently like a real engine's
+  // (one phase-locked wave with a single gain makes every harmonic breathe together = synthetic "laser" buzz).
+  // createPeriodicWave normalizes each wave to peak 1, so normalize once by the FULL wave's peak and disable per-band normalization (keeps band levels exact).
+  let pk = 1e-9; for (let n = 0; n < 4096; n++) { let v = 0; for (let k = 1; k < imag.length; k++) v += imag[k] * Math.sin(2 * Math.PI * k * n / 4096); pk = Math.max(pk, Math.abs(v)); }
+  const o1s = BANDS.map(([a, b]) => { const im = new Float32Array(imag.length); for (let k = a; k < Math.min(b, imag.length); k++) im[k] = imag[k] / pk;
+    const o = ctx.createOscillator(); o.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(im.length), im, { disableNormalization: true })); return o; });
+  const o1 = o1s[0], gB = o1s.map(() => ctx.createGain());
   // half orders (0.5, 1.5, ... 8.5): oscillators with only the odd harmonics of the rpm/120 Hz fundamental. A real car has energy between integer orders too, from cycle-to-cycle variation of four-stroke combustion - without it the sound is too regular, like a 'laser' (tools/RESEARCH_SOUND.md)
   const imagH = new Float32Array(2 * HALF_DB.length + 1), fh = Float32Array.from(HALF_DB, (_, k) => (k + .5) * ORDER_REF_RPM / 60);
   const respH = new Float32Array(fh.length).fill(1), mH = new Float32Array(fh.length), pH = new Float32Array(fh.length);
@@ -323,6 +329,7 @@ function initSynth() {
   const o2 = ctx.createOscillator(); o2.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(imagH.length), imagH));
   const g2 = ctx.createGain();
   const g1 = ctx.createGain(), gn = ctx.createGain();
+  o1s.forEach((o, i) => o.connect(gB[i]).connect(g1));
   // Timbre by load and rpm (measured from the reference video with tools/loadsplit.py): three shelves move with rpm
   // shLoad: orders 6+ - low-rpm correction + throttle load (at the same rpm, accel is ~5.5dB louder than cruise at orders 6~12)
   // shHigh: orders 13+ - the video is ~7dB louder at low rpm
@@ -334,7 +341,7 @@ function initSynth() {
   const ns = ctx.createBufferSource(); ns.buffer = nb; ns.loop = true;
   const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.5; // video: noise concentrates around order ~2.5 (= rpm/24 Hz) and falls off above
   o2.connect(g2).connect(shLoad);
-  resNodes.reduce((a, b) => a.connect(b), o1.connect(g1).connect(shLoad).connect(shHigh).connect(shOver)).connect(synthMix);
+  resNodes.reduce((a, b) => a.connect(b), g1.connect(shLoad).connect(shHigh).connect(shOver)).connect(synthMix);
   const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.7; // steep roll-off above
   // Combustion noise is not steady: it arrives in a burst at every ignition. Amplitude-modulate the noise with a pulse-shaped wave at the firing frequency.
   const gAM = ctx.createGain(), oN = ctx.createOscillator(), nDepth = ctx.createGain();
@@ -347,13 +354,13 @@ function initSynth() {
   gRoad.gain.value = 0; gWind.gain.value = 0;
   ns.connect(roadLp).connect(gRoad).connect(synthMix); ns.connect(windHp).connect(windLp).connect(gWind).connect(synthMix);
   oN.start();
-  o1.start(); o2.start(); ns.start();
-  synth = { oN, gRoad, gWind, o1, o2, g2, ns, g1, gn, bp, lp, shLoad, shHigh, shOver };
+  o1s.forEach(o => o.start()); o2.start(); ns.start();
+  synth = { oN, gRoad, gWind, o1, o1s, gB, o2, g2, ns, g1, gn, bp, lp, shLoad, shHigh, shOver };
 }
 function setEngine(id) { // switch engine: rebuild the synth graph with the new profile (old oscillators stopped)
   if (!Object.hasOwn(ENGINES, id) || id === engineId) return;
   applyEngine(id); try { localStorage.setItem('engine', id); } catch (e) {}
-  if (ctx && synth) { try { synth.oN.stop(); synth.o1.stop(); synth.o2.stop(); synth.ns.stop(); } catch (e) {} initSynth(); }
+  if (ctx && synth) { try { synth.oN.stop(); synth.o1s.forEach(o => o.stop()); synth.o2.stop(); synth.ns.stop(); } catch (e) {} initSynth(); }
   rpm = Math.min(REDLINE, Math.max(IDLE, rpm)); gear = Math.min(gear, KMH_PER_KRPM.length - 1);
   setModeLabel();
 }
@@ -394,7 +401,7 @@ function updateAudio(rpm, throttle) {
     const spd = clamp01(smoothSpeed * 3.6 / 140);
     synth.gRoad.gain.setTargetAtTime(ROAD_K * spd, t, 0.3); synth.gWind.gain.setTargetAtTime(WIND_K * spd * spd, t, 0.3);
     wob += (Math.random() * 2 - 1 - wob) * 0.06; // slight rpmS wobble like a real engine (a perfectly constant tone is tiring to hear). The reference video's cruise rpmS variation was much larger than the app's
-    synth.o1.frequency.setTargetAtTime(rpmS / 60 * (1 + JITTER * (1 + 0.8 * (1 - throttle)) * wob), t, 0.03); // more irregular at lighter load
+    synth.o1s.forEach(o => o.frequency.setTargetAtTime(rpmS / 60 * (1 + JITTER * (1 + 0.8 * (1 - throttle)) * wob), t, 0.03)); // more irregular at lighter load
     synth.o2.frequency.setTargetAtTime(rpmS / 120 * (1 + JITTER * (1 + 0.8 * (1 - throttle)) * wob), t, 0.03);
     wob2 += (Math.random() * 2 - 1 - wob2) * 0.15; // cycle-to-cycle variation of half-order amplitude (combustion irregularity)
     synth.g2.gain.setTargetAtTime(HALF_K * (1 + 0.6 * wob2), t, 0.03);
@@ -406,6 +413,7 @@ function updateAudio(rpm, throttle) {
     const r = rpmS / REDLINE;
     wob3 += (Math.random() * 2 - 1 - wob3) * 0.25;
     synth.g1.gain.setTargetAtTime((0.9 + 0.5 * throttle) * (1 + 0.25 * wob3), t, 0.03); // frame-to-frame variation of dominant-order amplitude (combustion irregularity) ~ 1~2dB in the real-car video
+    BANDS.forEach((_, i) => { wb[i] += (Math.random() * 2 - 1 - wb[i]) * (1 - Math.pow(1 - BAND_RATE[i], Math.min(4, dtS * 60))); /* rate is per 60 Hz frame, scaled by elapsed time so 120 Hz screens behave the same */ const z = wb[i] / (0.577 * Math.sqrt(BAND_RATE[i] / (2 - BAND_RATE[i]))); synth.gB[i].gain.setTargetAtTime(Math.min(2, Math.max(0.3, BAND_C[i] + BAND_AM[i] * z)), t, 0.03); }); // independent per-band amplitude fluctuation
     synth.bp.frequency.setTargetAtTime(rpmS / 24, t, 0.05);
     synth.lp.frequency.setTargetAtTime(rpmS / 15, t, 0.05);
     synth.gn.gain.setTargetAtTime(NOISE_K * (0.5 + 0.5 * throttle) * Math.min(3.2, Math.pow(ORDER_REF_RPM / Math.max(rpmS, 3000), 1.3)), t, 0.08); // video: at low rpmS (3000~5000) noise between orders is 6~11dB louder than the 2nd order
@@ -562,7 +570,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && started && 'wakeLock' in navigator)
     navigator.wakeLock.request('screen').then(w => wakeLock = w).catch(() => {});
 });
-const APP_VER = 'v19'; // always bump together with VER in sw.js (running version shown on screen)
+const APP_VER = 'v20'; // always bump together with VER in sw.js (running version shown on screen)
 if ($('ver')) $('ver').textContent = '버전 ' + APP_VER;
 if ($('hver')) $('hver').textContent = APP_VER; // version on the main screen
 // Update: when a new service worker is fetched (skipWaiting+claim) the page reloads by itself, but only while the engine is off (never cuts the sound while driving);
