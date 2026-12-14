@@ -148,9 +148,10 @@ const PATTERNS = { // Shift patterns: normal (shifts at low rpm like an automati
 let shiftMode = 'normal', AUTO = PATTERNS.normal;
 try { const m = localStorage.getItem('shift'); if (Object.hasOwn(PATTERNS, m)) { shiftMode = m; AUTO = PATTERNS[m]; } } catch (e) {}
 const SAMPLE_GAIN = 2.2; // loops are cut at -25 dBFS (band RMS, tools/loops.tsv) -> +7 dB
-const APP_VER = 'v31'; // always bump together with VER in sw.js (running version shown on screen)
+const APP_VER = 'v32'; // always bump together with VER in sw.js (running version shown on screen)
 let mode = 'sample'; // 'resyn' (rebuilt from per-loop order tables) | 'sample' (loops) | 'synth'
-const MODES = ['resyn', 'sample', 'synth'], MODE_TX = { resyn: '소리: 재합성', sample: '소리: 샘플', synth: '소리: 합성' };
+const MODES = ['sample'], // synthesis modes are disabled: samples only
+   MODE_TX = { resyn: '소리: 재합성', sample: '소리: 샘플', synth: '소리: 합성' };
 
 const $ = id => document.getElementById(id);
 // Stereo: two channels can't directly produce front/back -> imitate with band split + time delay.
@@ -296,7 +297,7 @@ async function initAudio() {
   shiftG = ctx.createGain(); // dedicated to shift ignition cut (separate from the start/stop engOut)
   filter.connect(shiftG).connect(engOut).connect(master); buildStereo(master, limiter); limiter.connect(volNode).connect(limiter2).connect(ctx.destination);
   await fetch('audio/start.wav').then(r => r.ok ? r.arrayBuffer() : null).then(b => b && c.decodeAudioData(b)).then(b => { startBuf = b; }).catch(() => {}); // start-up sound (optional)
-  sampleMix = ctx.createGain(); synthMix = ctx.createGain(); resMix = ctx.createGain(); sampleMix.connect(filter); synthMix.connect(filter); resMix.connect(filter);
+  sampleMix = ctx.createGain(); synthMix = ctx.createGain(); resMix = ctx.createGain(); synthMix.gain.value = 0; resMix.gain.value = 0; sampleMix.connect(filter); synthMix.connect(filter); resMix.connect(filter);
   await loadVoices();
   initSynth();
   setMode(mode);
@@ -417,7 +418,7 @@ function setEngine(id) { // switch engine: rebuild the synth graph with the new 
   if (ctx && synth) { try { synth.oN.stop(); synth.o1s.forEach(o => o.stop()); synth.o2.stop(); synth.ns.stop(); } catch (e) {} initSynth(); }
   dropRes(); // the old engine's tables must not keep sounding (or be reused) while the new set loads
   const g = voiceGen + 1; // loadVoices bumps voiceGen: only the latest load may trigger the fallback
-  if (ctx) loadVoices().catch(() => { if (ctx && sampleMix && g === voiceGen) setMode('synth'); }); // loop load failed: fall back to the synth instead of staying silent
+  if (ctx) loadVoices().catch(() => {}); // loop load failed: fall back to the synth instead of staying silent
   rpm = Math.min(REDLINE, Math.max(IDLE, rpm)); gear = Math.min(gear, KMH_PER_KRPM.length - 1);
   setModeLabel();
 }
@@ -602,7 +603,7 @@ try { soft = localStorage.getItem('soft') === '1'; } catch (e) {}
 if ($('shiftm')) { const lab = () => $('shiftm').textContent = '변속: ' + (shiftMode === 'sport' ? '스포츠' : '노멀'); lab(); $('shiftm').onclick = () => { shiftMode = shiftMode === 'sport' ? 'normal' : 'sport'; AUTO = PATTERNS[shiftMode]; lab(); try { localStorage.setItem('shift', shiftMode); } catch (e) {} }; }
 if ($('soft')) { $('soft').textContent = soft ? '음색: 부드럽게' : '음색: 선명'; $('soft').onclick = () => { soft = !soft; $('soft').textContent = soft ? '음색: 부드럽게' : '음색: 선명'; try { localStorage.setItem('soft', soft ? 1 : 0); } catch (e) {} }; }
 try { const m = localStorage.getItem('mode4'); if (MODES.includes(m)) mode = m; } catch (e) {}
-setModeLabel();
+setModeLabel(); $('mode').style.display = 'none';
 if (engineIds().length > 1) { $('engine').style.display = ''; $('engine').textContent = '엔진: ' + ENGINES[engineId].name; $('engine').onclick = () => { const ids = engineIds(); setEngine(ids[(ids.indexOf(engineId) + 1) % ids.length]); $('engine').textContent = '엔진: ' + ENGINES[engineId].name; }; }
 // Lock screen / car display / steering wheel button integration (iOS treats it as a media session while the silent <audio> is playing)
 if ('mediaSession' in navigator) {
