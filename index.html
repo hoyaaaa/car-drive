@@ -148,7 +148,7 @@ const PATTERNS = { // Shift patterns: normal (shifts at low rpm like an automati
 let shiftMode = 'normal', AUTO = PATTERNS.normal;
 try { const m = localStorage.getItem('shift'); if (Object.hasOwn(PATTERNS, m)) { shiftMode = m; AUTO = PATTERNS[m]; } } catch (e) {}
 const SAMPLE_GAIN = 2.2; // loops are cut at -25 dBFS (band RMS, tools/loops.tsv) -> +7 dB
-const APP_VER = 'v35'; // always bump together with VER in sw.js (running version shown on screen)
+const APP_VER = 'v36'; // always bump together with VER in sw.js (running version shown on screen)
 let mode = 'sample'; // 'resyn' (rebuilt from per-loop order tables) | 'sample' (loops) | 'synth'
 const MODES = ['sample'], // synthesis modes are disabled: samples only
    MODE_TX = { resyn: '소리: 재합성', sample: '소리: 샘플', synth: '소리: 합성' };
@@ -394,7 +394,7 @@ function grainVoice(c, buf) {
     while (next < c.currentTime + 3) {
       const s = c.createBufferSource(), g = c.createGain();
       s.buffer = buf; s.loop = true; s.playbackRate.value = 0; src.connect(s.playbackRate);
-      const k = 0.85 + 0.3 * Math.random(); // each grain gets its own level, pitch offset and length
+      const k = 0.7 + 0.3 * Math.random(); // each grain gets its own level, pitch offset and length
       g.gain.setValueCurveAtTime(GRAIN_CURVE.map(x => x * k), next, GRAIN); s.detune.value = (Math.random() * 2 - 1) * 10;
       s.connect(g).connect(gain); s.start(next, Math.random() * buf.duration); s.stop(next + GRAIN + 0.05);
       next += 0.45 + 0.15 * Math.random();
@@ -479,7 +479,7 @@ function updateAudio(rpm, throttle) {
   if (voices.length === LOOP_RPM.length) voices.forEach((v, i) => {
     let g = i === lo ? Math.cos(f * Math.PI / 2) : i === hi ? Math.sin(f * Math.PI / 2) : 0;
     v.wl += (Math.random() * 2 - 1 - v.wl) * 0.03; v.wp += (Math.random() * 2 - 1 - v.wp) * 0.02; // slow random walks so no level/pitch pattern repeats
-    v.gain.gain.setTargetAtTime(g * (1 + 0.1 * v.wl), t, 0.05);
+    v.gain.gain.setTargetAtTime(g * (0.9 + 0.05 * (v.wl + 1)), t, 0.05);
     v.src.playbackRate.setTargetAtTime(Math.max(0.3, rpm / LOOP_RPM[i] * (1 + 0.004 * v.wp)), t, 0.05);
     v.quiet = g < 0.002; v.pump(); // keep grains scheduled even when the timer is throttled
   });
