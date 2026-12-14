@@ -1,0 +1,35 @@
+// 사용: node tools/gear_test.js <index.html> — 변속 간격 제한(SHIFT_GAP)과 블루투스 지연 보상(BT_LAT)을 실제 step() 로 검증 (합성 속도)
+const fs=require('fs');
+const els={};const el=id=>els[id]||(els[id]={textContent:'',style:{},checked:false,value:0,disabled:false});
+let NOW=0;
+global.document={getElementById:el,addEventListener(){}};global.window={addEventListener(){}};
+global.navigator={geolocation:{watchPosition(){}}};global.performance={now:()=>NOW};
+global.requestAnimationFrame=()=>{};global.DeviceMotionEvent=undefined;global.localStorage={getItem(){return null},setItem(){}};
+const src=fs.readFileSync(process.argv[2],'utf8').match(/<script>([\s\S]*)<\/script>/)[1];
+function load(code){
+  (0,eval)(code+`;globalThis.T={step,set speed(v){target=v;smoothSpeed=v},get gear(){return gear},get rpm(){return rpm},set bt(v){btComp=v},
+    boot(){eng='on';ctx={currentTime:0};shiftG={gain:{value:1,cancelScheduledValues(){},setValueAtTime(){},linearRampToValueAtTime(){}}};shiftFx=()=>{};pop=()=>{};updateAudio=(r,t)=>{T.played=r}},get BT_LAT(){return BT_LAT}};`);
+  T.boot();
+}
+let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647-.5;
+// 1) 변속 헌팅: 20~150km/h 고정 속도 + 속도 잡음 ±4km/h(GPS 불량 가정)에서 20초간 변속 횟수. 최악 속도 구간 기준
+function shifts(code){
+  let worst=0,at=0;
+  for(let v=20;v<=150;v+=2){ load(code); let n=0,g=T.gear;
+    for(let i=0;i<60*20;i++){ NOW=i/60*1000; T.speed=Math.max(0,v+rnd()*8)/3.6; T.step(1/60); if(T.gear!==g){n++;g=T.gear} }
+    if(n>worst){worst=n;at=v} }
+  return [worst,at];
+}
+const [withGap,vg]=shifts(src), [noGap,vn]=shifts(src.replace(/const SHIFT_GAP = [\d.]+;/,'const SHIFT_GAP = 0;'));
+console.log(`변속 횟수(고정 속도 20초, 속도 잡음 ±4km/h, 최악 속도): 간격 제한 ${withGap}회(${vg}km/h) / 제한 없음 ${noGap}회(${vn}km/h)`);
+// 2) 블루투스 보상: 가속 중 재생 rpm 이 rpm + rpmDot*BT_LAT 만큼 앞서고 범위를 넘지 않는지
+function lead(on){
+  load(src); T.bt=on; let maxLead=-1e9, minLead=1e9, over=0;
+  for(let i=0;i<60*30;i++){ NOW=i/60*1000; T.speed=Math.min(40,i/60*3)/3.6; T.step(1/60);
+    if(i>60*3){const d=T.played-T.rpm; maxLead=Math.max(maxLead,d); minLead=Math.min(minLead,d); if(T.played>9000||T.played<0)over++} }
+  return {maxLead:maxLead.toFixed(0),minLead:minLead.toFixed(0),over};
+}
+const a=lead(false), b=lead(true);
+console.log('블루투스 보상 끔: 재생 rpm - 현재 rpm 범위',a.minLead,'~',a.maxLead,'| 켬:',b.minLead,'~',b.maxLead,'| 범위 이탈',b.over);
+const ok = withGap<noGap && +a.maxLead===0 && +a.minLead===0 && +b.maxLead>0 && b.over===0 && withGap<=Math.ceil(20/1.5);
+console.log(ok?'PASS':'FAIL'); process.exit(ok?0:1);

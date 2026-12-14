@@ -2,8 +2,8 @@
 <!-- 앱(index.html)의 실제 스크립트를 OfflineAudioContext로 돌려 WAV로 렌더링하는 테스트 하네스 -->
 <div id="speed"></div><div id="rpm"></div><div id="gear"></div><div id="fill"></div>
 <button id="start"></button><button id="mode"></button>
-<input type="checkbox" id="sim"><input type="range" id="simSpeed" min="0" max="300" value="0"><input type="range" id="vol" min="0" max="150" value="100"><span id="volv"></span>
-<div id="st"></div><div id="ms"></div>
+<input type="checkbox" id="bt"><input type="checkbox" id="sim"><input type="range" id="simSpeed" min="0" max="300" value="0"><input type="range" id="vol" min="0" max="150" value="100"><span id="volv"></span>
+<div id="st"></div><div id="ms"></div><div id="turnIc"></div><div id="turnTx"></div><div id="turnG"></div>
 <pre id="out">PENDING</pre>
 <script>
 const P = m => { document.getElementById('out').textContent = 'PENDING ' + m; };
@@ -20,7 +20,7 @@ const P = m => { document.getElementById('out').textContent = 'PENDING ' + m; };
     off.resume = async () => {};
     window.AudioContext = function () { return off; };
     window.requestAnimationFrame = () => 0;
-    src += `;window.T={on(){eng='on'},startEngine,stopEngine,get eng(){return eng},step,initAudio,setMode,get rpm(){return rpm},get gear(){return gear}};`;
+    src += `;window.T={on(){eng='on'},startEngine,stopEngine,get eng(){return eng},step,initAudio,setMode,get rpm(){return rpm},get gear(){return gear},get ov(){return overrun}};`;
     (0, eval)(src);
     P('initAudio');
     await T.initAudio(); if (q.get('scn') !== 'startstop') T.on(); P('initAudio done'); T.setMode(mode);
@@ -28,10 +28,10 @@ const P = m => { document.getElementById('out').textContent = 'PENDING ' + m; };
     const sp = document.getElementById('simSpeed'), dt = 1 / 60, log = [];
     for (let k = 0; k * dt < dur; k++) {
       simT = k * dt;
-      sp.value = q.get('scn') === 'startstop' ? 0 : q.get('scn') === 'steps' ? 25 + 20 * Math.floor(simT / 3) : Math.min(vmax, simT * vmax / ramp); // ramp초 동안 풀가속 후 정속 / steps: 3초마다 20km/h씩 올리며 일정 속도 유지(정속 rpm 비교용)
+      sp.value = q.get('scn') === 'startstop' ? 0 : q.get('scn') === 'steps' ? 25 + 20 * Math.floor(simT / 3) : q.get('scn') === 'cycle' ? (simT < 10 ? simT * 11 : simT < 14 ? 110 : simT < 22 ? 110 - (simT - 14) * 8.75 : 40) : Math.min(vmax, simT * vmax / ramp); // ramp초 동안 풀가속 후 정속 / cycle: 10초 가속(0→110) → 정속 4초 → 8초 감속(→40) → 정속 / steps: 3초마다 20km/h씩 올리며 일정 속도 유지(정속 rpm 비교용)
       if (q.get('scn') === 'startstop') { if (k === 30) T.startEngine(); if (Math.abs(simT - 7) < dt / 2) T.stopEngine(); }
       T.step(dt);
-      if (k % 3 === 0) log.push([+simT.toFixed(3), +T.rpm.toFixed(1), T.gear + 1, T.eng]);
+      if (k % 3 === 0) log.push([+simT.toFixed(3), +T.rpm.toFixed(1), T.gear + 1, T.eng, +T.ov.toFixed(2)]);
     }
     P('rendering');
     const buf = await off.startRendering(); P('rendered');

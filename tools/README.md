@@ -10,6 +10,7 @@ Claude는 오디오를 들을 수 없어서, 같은 측정을 영상과 앱 양�
 tools/compare.sh <유튜브ID> <풀가속 시작초> <끝초> [synth|sample]
 # 예: tools/compare.sh S2000-A 125 150 synth
 DUR=11 SCN=startstop tools/compare.sh S2000-A 125 150 synth   # 시동→공회전→정지 시나리오 타임라인
+# 가속→정속→감속 사이클: SCN=cycle DUR=26 로 렌더 후 `loadsplit.py work/render_synth.json 0 26` 로 부하별 비교
 # 중저회전 정속 비교: 앱을 3초마다 20km/h씩 올려 일정 rpm 구간을 만들고, 비교할 rpm 칸을 지정
 BINS=3000-4000,4300-5000 SLEW=150 SCN=steps tools/compare.sh S2000-A 40 100 synth
 ```
@@ -33,6 +34,8 @@ BINS=3000-4000,4300-5000 SLEW=150 SCN=steps tools/compare.sh S2000-A 40 100 synt
 ```
 node tools/sensor_track_test.js index.html   # 주행 속도 추종 오차 (GPS 0.8초 지연·노이즈 가정)
 node tools/sensor_hand_test.js index.html    # 정차 중 폰을 집어 흔들 때 속도 오탐
+BADGPS=1 node tools/sensor_track_test.js index.html   # 20~40초 GPS 정확도 30m·속도 오차 큼 구간 포함
+node tools/gear_test.js index.html           # 변속 헌팅(SHIFT_GAP) + 블루투스 지연 보상 범위
 ```
 최근 결과: 추종 오차(보정 후) RMS 0.18 m/s, 손떨림 오탐 최대 2.4 km/h·평균 0.2 km/h. 실제 폰·도로 검증은 아직 안 됨.
 
@@ -44,9 +47,12 @@ node tools/sensor_hand_test.js index.html    # 정차 중 폰을 집어 흔들 �
 | `serve.py` | 정적 서버 + 렌더 결과 수신 |
 | `analyze.py` / `timeline.py` | 주행 비교 / 시동·정지 타임라인 |
 | `resonance.py` | 영상에서 **고정 공명 H(f)** 와 차수 세기 S[k] 를 분리 측정 (`resonance.py REF.wav 시작 끝 [최소rpm]`). rpm 범위가 넓은 구간(3000~8800)만 신뢰 가능 |
+| `onoff.py` | 가속 vs 감속 프레임의 전체 레벨·차수 세기를 rpm 칸별로 비교 (`onoff.py REF.wav 시작 끝`) |
 | `fit_filters.py` | `resonance.py` 결과(`work/H_<ID>.npy`)를 Web Audio biquad 3개로 근사해 `index.html`의 `RES_FILTERS` 값을 얻는다 |
 | `make_icons.py` | PWA 아이콘 생성 |
 | `sensor_*_test.js` | 속도 추정 테스트 |
+| `gear_test.js` | 변속 간격 제한과 블루투스 지연 보상 테스트 |
+| `loadsplit.py` | 기준 영상(또는 앱 렌더 json)을 가속/정속/감속 프레임으로 나눠 rpm 칸별 차수 세기 비교 (`loadsplit.py REF.wav 시작 끝 [3000-4500,...]`) |
 | `RESEARCH.md` | **레이싱 게임·합성 연구 조사 + 측정 결과** |
 | `REFERENCES.md` | **사용한 유튜브 영상 목록 (새로 쓰면 추가)** |
 
