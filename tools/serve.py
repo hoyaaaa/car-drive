@@ -1,4 +1,4 @@
-"""프로젝트 정적 서버 + 렌더 결과 수신(POST /result → RESULT_PATH). 사용: serve.py PORT ROOT RESULT_PATH"""
+"""Static project server + render result receiver (POST /result -> RESULT_PATH). Usage: serve.py PORT ROOT RESULT_PATH"""
 import sys, http.server, functools
 port, root, result = int(sys.argv[1]), sys.argv[2], sys.argv[3]
 class H(http.server.SimpleHTTPRequestHandler):

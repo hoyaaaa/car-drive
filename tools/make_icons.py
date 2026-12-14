@@ -1,4 +1,4 @@
-"""PWA 아이콘 생성 (numpy만 사용): python3 tools/make_icons.py — 타코미터 + V8 글자. 결과는 프로젝트 루트의 PNG 4개."""
+"""Generate PWA icons (numpy only): python3 tools/make_icons.py - tachometer + V8 lettering. Output: 4 PNGs in the project root."""
 import numpy as np, zlib, struct, os
 def png(path, a):
     h, w, _ = a.shape; raw = b''.join(b'\x00' + a[y].tobytes() for y in range(h))
@@ -7,18 +7,18 @@ def png(path, a):
 def icon(n, safe):
     ss = 3; N = n * ss; y, x = np.mgrid[0:N, 0:N].astype(float); c = (N - 1) / 2; R = N * safe / 2
     dx, dy = x - c, y - (c + R * 0.06); r = np.hypot(dx, dy); ang = np.degrees(np.arctan2(dy, dx)) % 360
-    # 배경: 중앙이 살짝 밝은 방사형
+    # background: radial, slightly brighter in the center
     bg = 17 + 14 * np.clip(1 - np.hypot(x - c, y - c) / (N * 0.7), 0, 1)
     img = np.stack([bg, bg, bg + 3], -1)
     t = ((ang - 135) % 360) / 270; inarc = t <= 1
     ring = (r > R * 0.74) & (r < R * 0.9) & inarc
     img[ring & (t <= 0.78)] = (235, 235, 235); img[ring & (t > 0.78)] = (238, 68, 68)
-    # 눈금 9개: 링 안쪽으로 짧은 막대
+    # 9 ticks: short bars inside the ring
     for i in range(9):
         a = np.radians(135 + 270 * i / 8); u = dx * np.cos(a) + dy * np.sin(a); v = np.abs(-dx * np.sin(a) + dy * np.cos(a))
         m = (u > R * 0.58) & (u < R * 0.70) & (v < N * 0.008 * (1.6 if i % 2 == 0 else 1))
         img[m] = (238, 68, 68) if i >= 7 else (150, 150, 150)
-    # 중앙 "V8" 글자 (기하 도형: V = 사선 막대 2개, 8 = 링 2개). 좌표는 R 단위
+    # Centered "V8" lettering (geometric shapes: V = 2 slanted bars, 8 = 2 rings). Coordinates in R units
     X, Y = dx / R + 0.03, (dy - R * 0.0) / R
     def seg(x0, y0, x1, y1, w):
         vx, vy = x1 - x0, y1 - y0; t = np.clip(((X - x0) * vx + (Y - y0) * vy) / (vx * vx + vy * vy), 0, 1)

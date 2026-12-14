@@ -1,5 +1,5 @@
-"""가속(rpm 상승) vs 감속(rpm 하강) 프레임의 차수별 세기·전체 레벨을 rpm 칸별로 비교. 사용: onoff.py REF.wav T0 T1
- rpm 이 오르는 중=스로틀 열림(on), 빠르게 내려가는 중=스로틀 닫힘(off)으로 본다."""
+"""Compare per-order level and overall level between accelerating (rpm rising) and decelerating (rpm falling) frames, per rpm bin. Usage: onoff.py REF.wav T0 T1
+ Rising rpm is treated as throttle open (on); rapidly falling rpm as throttle closed (off)."""
 import sys, numpy as np
 from scipy.io import wavfile
 from scipy.signal import stft, spectrogram
@@ -23,7 +23,7 @@ for i, tt in enumerate(t):
         m = (f > fk * .97) & (f < fk * 1.03); lv.append(20 * np.log10(A[m, i].max() + 1e-9))
     tot = 20 * np.log10(np.sqrt(np.sum(A[:, i] ** 2)) + 1e-9)
     rows[kind].setdefault(int(r // 1000), []).append(lv + [tot])
-print('rpm칸 | 종류 | 프레임 | 전체레벨dB | 2차 대비 차수 dB: 1 3 4 6 8 12 16 24 | 고차(13~24)평균')
+print('rpm bin | kind | frames | overall dB | order dB vs 2nd: 1 3 4 6 8 12 16 24 | high (13~24) mean')
 for b in sorted(set(rows['on']) | set(rows['off'])):
     for kind in ('on', 'off'):
         a = rows[kind].get(b)

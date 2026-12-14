@@ -1,5 +1,5 @@
-"""resonance.py 가 저장한 H(f) 를 Web Audio biquad(lowshelf+peaking+highshelf) 3개로 근사. 사용: fit_filters.py work/H_<이름>.npy [기준rpm=8000]
- 출력: 앱에 넣을 필터 값, 그리고 기준 rpm 에서 차수 k 가 받는 H 보정량(앱 ORDER_DB 에서 빼서 기존 7000~8800rpm 보정을 유지)."""
+"""Approximate the H(f) saved by resonance.py with 3 Web Audio biquads (lowshelf+peaking+highshelf). Usage: fit_filters.py work/H_<name>.npy [ref_rpm=8000]
+ Output: filter values for the app, and the H correction order k receives at the reference rpm (subtract from the app's ORDER_DB to keep the existing 7000~8800rpm correction)."""
 import sys, numpy as np
 from scipy.signal import freqz
 from scipy.optimize import least_squares
@@ -21,16 +21,16 @@ def resp(p, fr):
 p0 = np.array([200, .7, 0, 900, .6, 5, 2000, .7, -6.])
 lo = [60, .3, -15, 300, .3, -15, 800, .3, -25]; hi = [600, 2, 15, 2500, 3, 15, 5000, 2, 5]
 r = least_squares(lambda p: w * (resp(p, f) + (0 if False else 0) - (H - np.average(H, weights=n)) - 0), p0, bounds=(lo, hi))
-# 평균 오프셋은 의미 없음(전체 레벨은 별도) → 오프셋 포함 최적화
+# The mean offset is meaningless (overall level is handled separately) -> optimize including the offset
 def cost(p): R = resp(p, f); off = np.average(H - R, weights=n); return w * (R + off - H)
 r = least_squares(cost, r.x, bounds=(lo, hi)); p = r.x.reshape(3, 3)
 R = resp(r.x, f); off = np.average(H - R, weights=n)
-print('필터 (type, freq Hz, Q, gain dB):')
+print('Filters (type, freq Hz, Q, gain dB):')
 for t, q in zip(('lowshelf', 'peaking', 'highshelf'), p): print(f'  {t:9s} {q[0]:7.0f} {q[1]:5.2f} {q[2]:+6.1f}')
-print(f'근사 오차 RMS {np.sqrt(np.average((R + off - H) ** 2, weights=n)):.1f} dB (H 자체의 표준편차 {np.sqrt(np.average((H-np.average(H,weights=n))**2, weights=n)):.1f} dB)')
-print('H_fit(f)  dB (측정 H / 근사):')
+print(f'fit error RMS {np.sqrt(np.average((R + off - H) ** 2, weights=n)):.1f} dB (std of H itself {np.sqrt(np.average((H-np.average(H,weights=n))**2, weights=n)):.1f} dB)')
+print('H_fit(f)  dB (measured H / fit):')
 for fi, hi_, ri in zip(f, H, R + off): print(f'  {fi:6.0f}Hz {hi_:+5.1f} {ri:+5.1f}')
 ks = np.arange(1, 37); fk = ks * REF / 60; Rk = resp(r.x, np.minimum(fk, 20000))
-print(f'\n기준 {REF:.0f}rpm 에서 차수별 필터 응답(dB) — ORDER_DB 에서 이 값을 빼면 기존 보정 유지:')
+print(f'\nPer-order filter response (dB) at reference {REF:.0f}rpm - subtract from ORDER_DB to keep the existing correction:')
 print([round(float(x), 1) for x in Rk])
 np.save('work/fit_params.npy', r.x)

@@ -1,0 +1,41 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Version sync (sw.js VER == index.html APP_VER)
+        run: |
+          a=$(grep -oE "VER = '[^']+'" sw.js | head -1 | grep -oE "v[0-9]+")
+          b=$(grep -oE "APP_VER = '[^']+'" index.html | head -1 | grep -oE "v[0-9]+")
+          echo "sw=$a app=$b"; [ -n "$a" ] && [ "$a" = "$b" ]
+      - name: JS syntax
+        run: |
+          python3 - <<'P'
+          import re
+          s=open('index.html',encoding='utf8').read()
+          open('/tmp/app.js','w').write(re.findall(r'<script>(.*?)</script>',s,re.S)[-1])
+          P
+          node --check /tmp/app.js
+      - name: Logic tests (shifting, stop, sensor fusion)
+        working-directory: tools
+        run: |
+          node gear_test.js ../index.html
+          ENGINE=gt3 node gear_test.js ../index.html
+          node stop_test.js ../index.html
+          node sensor_track_test.js ../index.html
+      - name: No source audio / links committed
+        run: |
+          if git ls-files | grep -E '^tools/(work|\.venv)/'; then exit 1; fi
+          if git grep -nIE "youtube\.com/watch\?v=[A-Za-z0-9_-]{11}|youtu\.be/" -- . ':!tools/compare.sh' ':!.github'; then exit 1; fi
+      - name: Realism check (headless Chrome vs committed fingerprints)
+        run: |
+          pip install numpy scipy
+          python3 -m venv tools/.venv && tools/.venv/bin/pip -q install numpy scipy
+          # render the synth headlessly and compare with cars/*.json (derived statistics only)
+          BROWSER="$(command -v google-chrome || command -v chromium)" tools/realism_ci.sh

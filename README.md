@@ -1,5 +1,28 @@
 # PocketV8
 
+English | [한국어](#한국어)
+
+<img src="icon-192.png" width="96" align="right" alt="PocketV8 icon">
+
+A web app (PWA) that reads speed from the phone's GPS and plays an **in-car engine sound** matched to it. You can choose an engine profile: Honda S2000 inline-4, Porsche 911 GT3 flat-six (more can be added by adding entries to the engine profile table). Use it by connecting through the car's Bluetooth/AUX/CarPlay.
+
+- Usage: open the deployed address on your phone and tap "Start engine". On iPhone use Share → "Add to Home Screen"; on Android Chrome/Edge use the install menu.
+- Screen: speed (km/h) · rpm bar · gear · left/right turn indicator · start button · volume. The rest (engine, shift Normal/Sport, stereo, timbre, sound mode, Bluetooth compensation, simulator, check for updates) is in "⚙︎ Settings" at the bottom.
+- Shifting: two programs, Normal/Sport (a matter of taste — not synchronized with a real car's shifts). Stereo: the engine bay (front) is placed at center, and the exhaust/floor (rear) low frequencies are pushed left and right with an inter-channel time difference to imitate a front/rear feel (mono when off).
+- Synth is sound built from measured per-order strengths; sample is a CC0 loop. There is a volume slider.
+- The timbre changes with load (acceleration/steady/deceleration) and rpm, and shifting is automatic-style (smooth at low rpm, at least 1.5 seconds apart). If the sound is late (Bluetooth), turn on "Bluetooth latency compensation".
+- Speed: the same method as navigation apps — uses only the OS's GPS Doppler speed (1Hz interpolation, delay-corrected with the last two fixes). Stopping is judged by GPS speed 0, and when only position arrives, movement inside the accuracy error circle is treated as stopped. If GPS is lost (tunnel), the last speed is held for 10 seconds and goes to 0 at 25 seconds. The accelerometer is not used for speed, only for the left/right turn indicator.
+- Run locally: `python3 -m http.server` then `http://localhost:8000` (sensors work only over HTTPS or localhost).
+- Sound-tuning/test tools and the reference video list: [`tools/README.md`](tools/README.md), [`tools/REFERENCES.md`](tools/REFERENCES.md)
+- Audio licenses: `audio/LICENSE.txt` (all CC0)
+- Data policy: audio from real-car videos is not stored; **only derived statistics (`cars/*.json`)** are used. This is an open-source, non-commercial project, and the legal status of the derived statistics has not been verified (not legal advice). For details see [`cars/README.md`](cars/README.md), and for the realism research see [`tools/RESEARCH_SOUND.md`](tools/RESEARCH_SOUND.md).
+
+---
+
+## 한국어
+
+[English](#pocketv8) | 한국어
+
 <img src="icon-192.png" width="96" align="right" alt="PocketV8 아이콘">
 
 폰의 GPS 로 속도를 읽어 그에 맞춰 **차 안에서 듣는 엔진음**을 재생하는 웹앱(PWA). 엔진 프로필을 고를 수 있다: 혼다 S2000 직렬4기통, 포르쉐 911 GT3 수평대향6기통(엔진 프로필 표에 항목을 추가하면 더 늘어남). 차량 블루투스/AUX/CarPlay 로 연결해서 쓴다.
@@ -13,3 +36,4 @@
 - 로컬 실행: `python3 -m http.server` 후 `http://localhost:8000` (센서는 HTTPS 또는 localhost에서만 동작).
 - 소리 튜닝·테스트 도구와 참고 영상 목록: [`tools/README.md`](tools/README.md), [`tools/REFERENCES.md`](tools/REFERENCES.md)
 - 음원 라이선스: `audio/LICENSE.txt` (전부 CC0)
+- 데이터 정책: 실차 영상 오디오는 저장하지 않고 **파생 통계(`cars/*.json`)만** 사용합니다. 오픈소스·비상업 프로젝트이며, 파생 통계의 법적 지위는 확인되지 않았습니다(법률 자문 아님). 자세한 내용은 [`cars/README.md`](cars/README.md), 사실감 연구는 [`tools/RESEARCH_SOUND.md`](tools/RESEARCH_SOUND.md).

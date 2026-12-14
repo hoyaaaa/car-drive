@@ -1,7 +1,7 @@
-"""고정 공명(배기·실내) 측정. 사용: resonance.py REF.wav T0 T1 [MIN_RPM]
- rpm 이 변하면 차수 k 의 소리는 절대주파수 f=k*rpm/60 위를 훑고 지나간다.
- L[프레임,k](dB) = S[k](차수 고유 세기) + H(f)(주파수 고정 공명) 으로 나눠 교대 최소제곱으로 푼다.
- → H(f) 는 rpm 과 무관하게 항상 같은 주파수에서 소리를 키우는 '차체/배기 공명', S[k] 는 엔진 자체의 차수 구성."""
+"""Measure fixed resonances (exhaust/cabin). Usage: resonance.py REF.wav T0 T1 [MIN_RPM]
+ As rpm changes, order k sweeps across absolute frequency f=k*rpm/60.
+ Solve L[frame,k](dB) = S[k](intrinsic order level) + H(f)(fixed frequency resonance) by alternating least squares.
+ -> H(f) is the body/exhaust resonance that always boosts the same frequencies regardless of rpm; S[k] is the engine's own order makeup."""
 import sys, numpy as np
 from scipy.io import wavfile
 from scipy.signal import stft, spectrogram
@@ -28,7 +28,7 @@ for i, tt in enumerate(t):
         m = (f > fk * .97) & (f < fk * 1.03); v.append(20 * np.log10(A[m, i].max() + 1e-9))
     fr.append((f1, v))
 L = np.array([v for _, v in fr]); F1 = np.array([a for a, _ in fr])
-print(f'프레임 {len(L)}개, rpm {F1.min()*60:.0f}~{F1.max()*60:.0f}')
+print(f'{len(L)} frames, rpm {F1.min()*60:.0f}~{F1.max()*60:.0f}')
 Bn = np.minimum((np.arange(1, K + 1)[None, :] * F1[:, None] / BW).astype(int), NB - 1)
 S = np.zeros(K); H = np.zeros(NB); ok = ~np.isnan(L)
 for _ in range(40):
@@ -39,11 +39,11 @@ for _ in range(40):
         m = ok[:, k]; np.add.at(num, Bn[m, k], L[m, k] - S[k]); np.add.at(cnt, Bn[m, k], 1)
     H = np.where(cnt > 2, num / np.maximum(cnt, 1), np.nan)
     H = np.where(np.isnan(H), 0, H - np.nanmean(H))
-res = L - S[None, :] - H[Bn]; res[~ok] = np.nan   # 오프셋 이동 전에 잔차 계산
+res = L - S[None, :] - H[Bn]; res[~ok] = np.nan   # compute residuals before shifting the offset
 S -= S[ORD0]
-print(f'차수 세기 S[k] ({ORD0+1}차=0dB 기준):', ' '.join(f'{k+1}:{s:.0f}' for k, s in enumerate(S)))
-print('고정 공명 H(f) (100Hz 칸, 평균 0dB 기준, + 이면 그 주파수가 강조됨):')
+print(f'Order level S[k] (order {ORD0+1} = 0dB):', ' '.join(f'{k+1}:{s:.0f}' for k, s in enumerate(S)))
+print('Fixed resonance H(f) (100Hz bins, mean = 0dB, positive = that frequency is boosted):')
 for b in range(NB):
     if cnt[b] > 2: print(f'  {b*BW:4d}-{(b+1)*BW:4d}Hz {H[b]:+5.1f} ' + ('#' * int(max(0, H[b] + 8)) ) + f'  (n={int(cnt[b])})')
-print(f'적합 잔차 RMS {np.sqrt(np.nanmean(res**2)):.1f} dB (원래 분산 {np.sqrt(np.nanvar(L - S[None,:])):.1f} dB 중 공명 H 가 설명한 만큼 줄어듦)')
+print(f'fit residual RMS {np.sqrt(np.nanmean(res**2)):.1f} dB (original std {np.sqrt(np.nanvar(L - S[None,:])):.1f} dB, reduced by the amount resonance H explains)')
 np.save(sys.argv[0].replace('resonance.py', 'work/H_' + ref.split('/')[-1][:-4] + '.npy'), np.vstack([np.arange(NB) * BW + BW / 2, H, cnt]))

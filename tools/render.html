@@ -1,5 +1,5 @@
 <!DOCTYPE html><meta charset="utf-8"><title>render</title>
-<!-- 앱(index.html)의 실제 스크립트를 OfflineAudioContext로 돌려 WAV로 렌더링하는 테스트 하네스 -->
+<!-- Test harness: runs the app's (index.html) real script in an OfflineAudioContext and renders it to WAV -->
 <div id="speed"></div><div id="rpm"></div><div id="gear"></div><div id="fill"></div>
 <button id="start"></button><button id="mode"></button>
 <input type="checkbox" id="bt"><input type="checkbox" id="sim"><input type="range" id="simSpeed" min="0" max="300" value="0"><input type="range" id="vol" min="0" max="150" value="100"><span id="volv"></span>
@@ -29,7 +29,7 @@ const P = m => { document.getElementById('out').textContent = 'PENDING ' + m; };
     const sp = document.getElementById('simSpeed'), dt = 1 / 60, log = [];
     for (let k = 0; k * dt < dur; k++) {
       simT = k * dt;
-      sp.value = q.get('scn') === 'startstop' ? 0 : q.get('scn') === 'steps' ? 25 + 20 * Math.floor(simT / 3) : q.get('scn') === 'cycle' ? (simT < 10 ? simT * 11 : simT < 14 ? 110 : simT < 22 ? 110 - (simT - 14) * 8.75 : 40) : Math.min(vmax, simT * vmax / ramp); // ramp초 동안 풀가속 후 정속 / cycle: 10초 가속(0→110) → 정속 4초 → 8초 감속(→40) → 정속 / steps: 3초마다 20km/h씩 올리며 일정 속도 유지(정속 rpm 비교용)
+      sp.value = q.get('scn') === 'startstop' ? 0 : q.get('scn') === 'steps' ? 25 + 20 * Math.floor(simT / 3) : q.get('scn') === 'cycle' ? (simT < 10 ? simT * 11 : simT < 14 ? 110 : simT < 22 ? 110 - (simT - 14) * 8.75 : 40) : Math.min(vmax, simT * vmax / ramp); // full throttle for ramp seconds then cruise / cycle: 10 s accel (0->110) -> 4 s cruise -> 8 s decel (->40) -> cruise / steps: raise by 20km/h every 3 s holding constant speed (for cruise rpm comparison)
       if (q.get('scn') === 'startstop') { if (k === 30) T.startEngine(); if (Math.abs(simT - 7) < dt / 2) T.stopEngine(); }
       T.step(dt);
       if (k % 3 === 0) log.push([+simT.toFixed(3), +T.rpm.toFixed(1), T.gear + 1, T.eng, +T.ov.toFixed(2)]);

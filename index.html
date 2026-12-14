@@ -2,22 +2,26 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
 <title>PocketV8</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="theme-color" content="#0b0d10">
+<meta name="color-scheme" content="dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="PocketV8">
 <style>
   :root{--bg:#0b0d10;--card:#151a20;--line:#232b34;--tx:#eef2f6;--mut:#7d8896;--red:#ff4d4d;--acc:#35d07f}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  html,body{height:100%}
+  html{background:var(--bg);color-scheme:dark} /* paint the canvas dark so the notch/status-bar area and overscroll never show white */
+  html{height:100%} body{min-height:100%} /* min-height (not height): with the settings sheet open the page grows and scrolls instead of overflowing the body */
+  body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top,0px);background:var(--bg);z-index:50} /* solid strip under the status bar/notch so scrolled content never shows through it */
   body{margin:0;background:radial-gradient(120% 70% at 50% 0,#151b23 0,var(--bg) 60%);color:var(--tx);font-family:-apple-system,system-ui,"Apple SD Gothic Neo",sans-serif;text-align:center;
-    padding:max(14px,env(safe-area-inset-top)) 18px max(18px,env(safe-area-inset-bottom));display:flex;flex-direction:column;max-width:520px;margin:0 auto;user-select:none;-webkit-user-select:none}
+    padding:calc(env(safe-area-inset-top, 0px) + 14px) 18px calc(env(safe-area-inset-bottom, 0px) + 18px) /* top: status bar/notch is translucent in the PWA, so add room below it */;display:flex;flex-direction:column;max-width:520px;margin:0 auto;user-select:none;-webkit-user-select:none}
   header{display:flex;justify-content:space-between;align-items:center;font-size:15px;font-weight:700;letter-spacing:.5px}
   header i{font-style:normal;color:var(--red)}
+  #hver{font-size:11px;color:var(--mut);font-weight:400;letter-spacing:0;margin-left:4px}
   #gpsdot{font-size:12px;color:var(--mut);font-weight:400;letter-spacing:0}
   main{flex:1;display:flex;flex-direction:column;justify-content:center;gap:14px;min-height:0}
   #speed{font-size:clamp(96px,30vw,150px);font-weight:800;line-height:.95;font-variant-numeric:tabular-nums;letter-spacing:-3px}
@@ -59,7 +63,7 @@
 </style>
 </head>
 <body>
-  <header><span>POCKET<i>V8</i></span><span id="gpsdot"></span></header>
+  <header><span>POCKET<i>V8</i> <small id="hver"></small></span><span id="gpsdot"></span></header>
   <main>
     <div><span id="speed">0</span><span class="u">KM/H</span></div>
     <div class="gauge">
@@ -75,7 +79,6 @@
       <div class="opts">
         <button id="engine" style="display:none"></button>
         <button id="shiftm">변속: 노멀</button>
-        <button id="stereo">스테레오: 켬</button>
         <button id="soft">음색: 선명</button>
         <button id="mode">소리: 합성</button>
       </div>
@@ -88,78 +91,79 @@
   </main>
 
 <script>
-// ---- 설정 ----
+// ---- Settings ----
 const LOOPS = 6;
-const NOMINAL_RPM = [1000, 2000, 3000, 4200, 5400, 6500]; // loop0~5 대략적 기준 RPM (귀로 조정)
-// 엔진 프로필: 엔진을 추가하려면 여기에 항목만 늘리면 된다 (측정 방법은 tools/README.md).
-//  kmhPerKrpm 기어별 1000rpm당 km/h · idle/redline rpm · orderDb 엔진 1차(rpm/60 Hz) 대비 차수별 세기(dB, orderRef rpm 에서 측정)
-//  res 차체·배기 고정 공명 biquad [type, Hz, Q, dB] — rpm 이 변해도 주파수는 그대로. 낮은 rpm 일수록 높은 차수가 공명 언덕 안에 들어와 상대적으로 세진다.
+const NOMINAL_RPM = [1000, 2000, 3000, 4200, 5400, 6500]; // approximate reference RPM for loop0~5 (tuned by ear)
+// Engine profiles: to add an engine, just add an entry here (see tools/README.md for how to measure).
+// kmhPerKrpm: km/h per 1000rpm for each gear | idle/redline rpm | orderDb: level per order (dB) relative to the engine's 1st order (rpm/60 Hz), measured at orderRef rpm
+// res: fixed body/exhaust resonance biquads [type, Hz, Q, dB] - frequency stays put as rpm changes. At lower rpm, higher orders fall inside the resonance hump and get relatively louder.
 const ENGINES = {
-  s2000: { // 실내 영상 분석: 풀가속 시 ~8600rpm에서 변속 → ~7150~7450rpm으로 낙하, 점화 피치 = rpm/30 Hz
+  s2000: { // cabin video analysis: shifts at ~8600rpm under full throttle, drops to ~7150~7450rpm; ignition pitch = rpm/30 Hz
     name: 'S2000 직렬4기통',
-    kmhPerKrpm: [7.2, 11, 15.2, 19.4, 23.2, 27.8], // 추정, 상위 기어는 영상과 일치
+    kmhPerKrpm: [7.2, 11, 15.2, 19.4, 23.2, 27.8], // estimated; upper gears match the video
     idle: 900, redline: 9000,
-    orderRef: 8000, // orderDb 를 측정한 rpm(7000~8800 의 중간). 이 rpm 에서는 필터를 걸어도 기존 소리와 같도록 필터 응답만큼 미리 뺀다
-    orderDb: [-17,0,-17,-22,-24,-25,-31,-34,-38,-38,-39,-40,-42,-42,-43,-44,-46,-47,-48,-48,-49,-49,-49,-50,-51,-51,-52,-54,-54,-55,-55,-55,-54,-54,-55,-57], // 7000~8800rpm 분석값
-    res: [['lowshelf', 106, 2.0, -1.7], ['peaking', 776, 1.99, 5.2], ['highshelf', 1801, 0.96, -7.2]], // 기준 영상(S2000-A 3100~8800rpm)에서 tools/resonance.py 로 분리 측정하고 tools/fit_filters.py 로 biquad 3개에 맞춘 값 (근사오차 1.0dB)
+    halfDb: [-9.1,-21.3,-18.6,-31.8,-27.1,-27.7,-35.5,-35.1,-41.0], // half-order levels 0.5,1.5,...,8.5 (dB, relative to the dominant order, measured from real-car video at 7600~8800rpm - cars/s2000.json). Four-stroke combustion variation puts energy between integer orders too
+    orderRef: 8000, // rpm at which orderDb was measured (middle of 7000~8800). At this rpm the filter response is pre-subtracted so the sound matches the original with the filter applied
+    orderDb: [-17,0,-17,-22,-24,-25,-31,-34,-38,-38,-39,-40,-35,-35,-36,-37,-39,-40,-41,-41,-42,-42,-42,-43,-44,-44,-45,-47,-47,-48,-48,-48,-47,-47,-48,-50], // analysis values at 7000~8800rpm
+    res: [['lowshelf', 106, 2.0, -1.7], ['peaking', 776, 1.99, 5.2], ['highshelf', 1801, 0.96, -7.2]], // measured separately from the reference video (S2000-A 3100~8800rpm) with tools/resonance.py, then fitted to 3 biquads with tools/fit_filters.py (fit error 1.0dB)
   },
-  gt3: { // 포르쉐 911 GT3(992) 수평대향 6기통 4.0 자연흡기 9000rpm. 점화 피치 = rpm/20 Hz → 3차가 기준(0dB). 기준 영상 GT3-A(채널명 비공개, 실내) 108~130초
+  gt3: { // Porsche 911 GT3 (992) flat-six 4.0 NA, 9000rpm. Ignition pitch = rpm/20 Hz -> 3rd order is the reference (0dB). Reference video GT3-A (cabin) 108~130s
     name: '포르쉐 911 GT3 수평대향6기통',
-    kmhPerKrpm: [6.3, 10, 13.8, 17.7, 22, 27, 38.3], // 추정: PDK 7단 기어비(3.75/2.38/1.72/1.34/1.08/0.88/0.62, 기억에 의존)를 영상 최고속 구간(~8300rpm≈319km/h)에 맞춘 값. 영상의 변속 낙폭(5→6단 ≈1.23배)과는 일치, 실차 속도계와는 미검증
+    kmhPerKrpm: [6.3, 10, 13.8, 17.7, 22, 27, 38.3], // estimated: PDK 7-speed ratios (3.75/2.38/1.72/1.34/1.08/0.88/0.62, from memory) fitted to the video's top-speed section (~8300rpm = 319km/h). Matches the video's shift drop (5th->6th ~1.23x); not verified against a real speedometer
     idle: 900, redline: 9000,
+    halfDb: [-8.6,-8.3,-23.1,-23.2,-19.6,-25.4,-26.2,-32.2,-38.5], // 6500~7600rpm measured from video (only 16 frames - cars/gt3.json)
     orderRef: 8000,
-    orderDb: [-12,-16,0,-17,-20,-16,-31,-35,-30,-36,-37,-38,-42,-43,-42,-43,-44,-45,-48,-49,-49,-51,-52,-54,-55,-55,-56,-56,-56,-56,-57,-57,-57,-57,-57,-57], // resonance.py 로 분리한 S[k](3차=0) + 8000rpm 에서의 공명 응답. 25차 이상은 영상 분석 범위(3.5kHz) 밖이라 외삽
-    res: [['lowshelf', 398, 2.0, 1.7], ['peaking', 631, 1.23, 15.0], ['highshelf', 2113, 1.26, -18.8]], // fit_filters.py 근사오차 1.5dB (H 의 표준편차 9.8dB)
+    orderDb: [-12,-16,0,-17,-20,-16,-31,-35,-30,-36,-37,-38,-42,-43,-42,-43,-44,-45,-48,-49,-49,-51,-52,-54,-55,-55,-56,-56,-56,-56,-57,-57,-57,-57,-57,-57], // S[k] (3rd order = 0) separated with resonance.py + resonance response at 8000rpm. Orders 25+ are outside the analysis range (3.5kHz), so extrapolated
+    res: [['lowshelf', 398, 2.0, 1.7], ['peaking', 631, 1.23, 15.0], ['highshelf', 2113, 1.26, -18.8]], // fit_filters.py fit error 1.5dB (H std dev 9.8dB)
   },
 };
-let engineId = 's2000', KMH_PER_KRPM, IDLE, REDLINE, ORDER_DB, RES_FILTERS, ORDER_REF_RPM;
+let engineId = 's2000', KMH_PER_KRPM, IDLE, REDLINE, ORDER_DB,  HALF_DB, RES_FILTERS, ORDER_REF_RPM;
 function applyEngine(id) {
-  const e = Object.hasOwn(ENGINES, id) && ENGINES[id]; if (!e) return; // hasOwn: 저장값이 'constructor' 같은 프로토타입 키여도 거르기
-  engineId = id; KMH_PER_KRPM = e.kmhPerKrpm; IDLE = e.idle; REDLINE = e.redline; ORDER_DB = e.orderDb; RES_FILTERS = e.res; ORDER_REF_RPM = e.orderRef;
+  const e = Object.hasOwn(ENGINES, id) && ENGINES[id]; if (!e) return; // hasOwn: reject stored values that are prototype keys like 'constructor'
+  engineId = id; KMH_PER_KRPM = e.kmhPerKrpm; IDLE = e.idle; REDLINE = e.redline; ORDER_DB = e.orderDb; HALF_DB = e.halfDb; RES_FILTERS = e.res; ORDER_REF_RPM = e.orderRef;
 }
 try { applyEngine(localStorage.getItem('engine')); } catch (e) {}
 if (!KMH_PER_KRPM) applyEngine(engineId);
-// 변속 패턴은 오토로 고정: 앱은 속도로 기어를 추정할 뿐이라 실제 차(수동 포함)의 변속과 싱크를 맞출 수 없으므로, 오토처럼 낮은 rpm 에서 부드럽게 변속한다
-const PATTERNS = { // 변속 패턴: 노멀(오토처럼 낮은 rpm 에서 변속) / 스포츠(고회전을 오래 끌고 감속 중에도 낮은 기어 유지)
-  normal: { up: t => 2000 + t * 3500, down: 1200, cruiseMin: 1500, kickMax: 2500, kickCap: 5200 }, // 가볍게 2500rpm, 풀가속 ~5500rpm 에서 변속
-  sport: { up: t => 3500 + t * 4500, down: 2500, cruiseMin: 3000, kickMax: 4500, kickCap: 7000 }, // 가볍게 4000rpm, 풀가속 ~8000rpm 에서 변속, 정속에도 3000rpm 이상 유지
+// Shift pattern is fixed to auto: the app only estimates gear from speed and cannot sync with a real car's shifts (including manual), so it shifts smoothly at low rpm like an automatic
+const PATTERNS = { // Shift patterns: normal (shifts at low rpm like an automatic) / sport (holds high rpm longer and keeps a low gear while decelerating)
+  normal: { up: t => 2000 + t * 3500, down: 1200, cruiseMin: 1500, kickMax: 2500, kickCap: 5200 }, // shifts at ~2500rpm under light throttle, ~5500rpm under full throttle
+  sport: { up: t => 3500 + t * 4500, down: 2500, cruiseMin: 3000, kickMax: 4500, kickCap: 7000 }, // shifts at ~4000rpm under light throttle, ~8000rpm under full throttle; stays above 3000rpm even when cruising
 };
 let shiftMode = 'normal', AUTO = PATTERNS.normal;
 try { const m = localStorage.getItem('shift'); if (Object.hasOwn(PATTERNS, m)) { shiftMode = m; AUTO = PATTERNS[m]; } } catch (e) {}
 let mode = 'synth'; // 'synth' | 'sample'
 
 const $ = id => document.getElementById(id);
-// 스테레오: 좌우 2채널로는 앞/뒤를 직접 못 만든다 → 대역+시간차로 흉내.
-// 고역(>350Hz, 엔진룸=앞)은 L=R 중앙, 저역(<350Hz, 배기·바닥=뒤)은 R쪽에만 0.6ms 늦춰 왼쪽으로 쏠리게(ITD).
-// L 채널 = 원래 모노와 같은 소리(합이 평탄한 LR 크로스오버) → 분석 도구(ch0)와 폰 모노 스피커에서도 음색 유지.
-let stereoOn = true, stDry, stWet;
-try { stereoOn = localStorage.getItem('stereo') !== 'off'; } catch (e) {}
+// Stereo: two channels can't directly produce front/back -> imitate with band split + time delay.
+// Highs (>350Hz, engine bay = front) are L=R center; lows (<350Hz, exhaust/floor = rear) go only to R, delayed 0.6ms, so they pull to the left (ITD).
+// L channel = same sound as the original mono (LR crossover that sums flat) -> timbre is preserved in the analysis tool (ch0) and on phone mono speakers.
+const stereoOn = true; let stDry, stWet; // stereo is always on (forced); mono mix is no longer selectable
 function buildStereo(input, out) {
   const bq = (type, f) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = 0.7071; return n; };
   stDry = ctx.createGain(); stWet = ctx.createGain();
   stDry.gain.value = stereoOn ? 0 : 1; stWet.gain.value = stereoOn ? 1 : 0;
-  input.connect(stDry); stDry.connect(out); // 모노(끔): 기존 경로 그대로
+  input.connect(stDry); stDry.connect(out); // mono (off): original path unchanged
   const lo = bq('lowpass', 350), lo2 = bq('lowpass', 350), hi = bq('highpass', 350), hi2 = bq('highpass', 350); // LR4
   input.connect(stWet); stWet.connect(lo).connect(lo2); stWet.connect(hi).connect(hi2);
   const dl = ctx.createDelay(0.01); dl.delayTime.value = 0.0006; lo2.connect(dl);
   const mg = ctx.createChannelMerger(2);
-  lo2.connect(mg, 0, 0); hi2.connect(mg, 0, 0); // L: 저역+고역 (= 모노)
-  dl.connect(mg, 0, 1); hi2.connect(mg, 0, 1); // R: 저역(지연)+고역
+  lo2.connect(mg, 0, 0); hi2.connect(mg, 0, 0); // L: lows + highs (= mono)
+  dl.connect(mg, 0, 1); hi2.connect(mg, 0, 1); // R: lows (delayed) + highs
   mg.connect(out);
 }
-let soft = false, wob = 0, startBuf = null, eng = 'off', engT = 0, engOut = null, fxBus = null; // eng: off | starting | on | stopping
+let soft = false, wob = 0, wob2 = 0, wob3 = 0, HALF_K = 1, startBuf = null, eng = 'off', engT = 0, engOut = null, fxBus = null; // eng: off | starting | on | stopping
 let ctx, master, filter, voices = [], started = false, synth = null, sampleMix, synthMix;
 let holdV = 0, gpsLead = 0, gpsSpeed = 0, gpsFixAt = 0, smoothSpeed = 0, prevSpeed = 0, accel = 0, rpm = IDLE, gear = 0, wakeLock = null;
-let prevHead = null, turnState = 0, latShow = 0, shiftG = null; // turnState: 0 직진, -1 좌, 1 우
+let prevHead = null, turnState = 0, latShow = 0, shiftG = null; // turnState: 0 straight, -1 left, 1 right
 let posHist = [], prevFix = null, fused = 0, clock = 0, lastShift = -9, rpmDot = 0, overrun = 0, btComp = false;
 
-// ---- 가속도계 (GPS가 속도 기준, 가속도계는 1Hz 사이를 메우는 보조) ----
+// ---- Accelerometer (GPS is the speed reference; the accelerometer fills the gaps between 1Hz fixes) ----
 const M = { g: [0, 0, 9.8], sum: [0, 0, 0], n: 0, fAcc: [0, 0, 0], f: [0, 0, 0], cal: 0, ready: false, aS: 0, aSlow: 0, on: false, steady: true,
-  lS: 0, lSum: 0, lN: 0, lc: 0, gpsLat: 0 }; // lS: 좌우 가속(센서, 부호 미정), lc: GPS 횡가속과의 상관(부호 학습), gpsLat: GPS 방위 변화로 구한 횡가속(우회전 +)
-const CRANK = 1.25; // 시동음 녹음에서 점화까지 걸리는 시간(초)
-// GPS 신뢰도: 정확도 10m 이하는 그대로, 25m 이상은 30%만 반영 (그 사이는 선형). 위치 오차가 큰 구간에서 속도가 출렁이지 않게
-const SHIFT_GAP = 1.5; // 변속 최소 간격(초): 임계 rpm 근처에서 기어가 오락가락하지 않게
-const BT_LAT = 0.18; // 블루투스 출력 지연(초): 켜면 소리를 이만큼 앞선 rpm 으로 재생
+  lS: 0, lSum: 0, lN: 0, lc: 0, gpsLat: 0 }; // lS: lateral accel (sensor, sign unknown), lc: correlation with GPS lateral accel (sign learning), gpsLat: lateral accel derived from GPS heading change (right turn +)
+const CRANK = 1.25; // time (s) from the start-up recording to ignition
+// GPS confidence: accuracy <=10m used as is, >=25m counted at only 30% (linear in between). Keeps speed from swinging when position error is large
+const SHIFT_GAP = 1.5; // minimum shift interval (s): keeps the gear from flip-flopping near a threshold rpm
+const BT_LAT = 0.18; // Bluetooth output latency (s): when on, sound is played at an rpm this far ahead
 const clamp01 = x => Math.min(1, Math.max(0, x));
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const norm = a => Math.hypot(a[0], a[1], a[2]);
@@ -167,33 +171,33 @@ function onMotion(e) {
   const ig = e.accelerationIncludingGravity;
   if (!ig || !isFinite(ig.x) || !isFinite(ig.y) || !isFinite(ig.z)) return;
   const r = [ig.x, ig.y, ig.z];
-  if (!M.on) M.g = r.slice(); // 첫 샘플로 중력 초기화 (폰이 기울어 있어도 수평 가속으로 오인하지 않도록)
+  if (!M.on) M.g = r.slice(); // initialize gravity from the first sample (so a tilted phone isn't mistaken for horizontal acceleration)
   M.on = true;
   const gn = norm(M.g); if (gn < 1) return;
   const gh = M.g.map(v => v / gn);
   const a = r.map((v, i) => v - M.g[i]);
   const d = dot(a, gh);
-  const h = a.map((v, i) => v - d * gh[i]); // 수평 가속도 (폰 방향과 무관)
-  // 정속/정차 + 수평 가속이 작을 때만 중력을 빨리 재학습 (가속 시작 순간이 중력에 흡수되지 않도록)
-  // 정속/정차 + 수평 가속이 작을 때만 중력을 빨리 재학습, 그 외(가속 중)에는 가속이 중력에 흡수되지 않게 거의 고정(약 80초)
+  const h = a.map((v, i) => v - d * gh[i]); // horizontal acceleration (independent of phone orientation)
+  // re-learn gravity quickly only when cruising/stopped and horizontal accel is small (so the start of acceleration isn't absorbed into gravity)
+  // re-learn gravity quickly only when cruising/stopped and horizontal accel is small; otherwise (while accelerating) keep it nearly fixed (~80s) so acceleration isn't absorbed into gravity
   const al = (M.steady && norm(h) < 0.5) ? 0.97 : 0.9998;
   for (let i = 0; i < 3; i++) M.g[i] = M.g[i] * al + r[i] * (1 - al);
   for (let i = 0; i < 3; i++) M.sum[i] += h[i];
   M.n++;
   const fwd = M.ready ? dot(h, M.f) : 0;
   M.aS += (fwd - M.aS) * 0.15;
-  if (M.ready) { // 좌우 방향 = 중력 × 앞. 부호는 기기마다 달라서 GPS 방위 변화와의 상관으로 학습
+  if (M.ready) { // lateral direction = gravity x forward. The sign differs per device, so it is learned by correlation with GPS heading change
     const L = [gh[1] * M.f[2] - gh[2] * M.f[1], gh[2] * M.f[0] - gh[0] * M.f[2], gh[0] * M.f[1] - gh[1] * M.f[0]];
     const lat = dot(h, L);
     M.lS += (lat - M.lS) * 0.08; M.lSum += lat; M.lN++;
   }
 }
-// 좌/우 부호 학습: GPS 횡가속(v·방위변화율)과 센서 횡가속의 상관 누적
+// Left/right sign learning: accumulate correlation between GPS lateral accel (v * heading rate) and sensor lateral accel
 function learnLat() {
   if (M.lN > 5 && Math.abs(M.gpsLat) > 0.4) M.lc = M.lc * 0.9 + (M.lSum / M.lN) * M.gpsLat;
   M.lSum = 0; M.lN = 0;
 }
-// GPS 가속과 상관관계로 차량 "앞" 방향을 자동 학습 (폰을 어떻게 놓아도 됨)
+// Automatically learn the vehicle's "forward" direction by correlation with GPS acceleration (the phone can be placed any way)
 function calibrate(gpsAcc) {
   M.steady = Math.abs(gpsAcc) < 0.3;
   if (M.n > 5 && Math.abs(gpsAcc) > 0.5 && gpsSpeed > 2) {
@@ -207,23 +211,23 @@ function calibrate(gpsAcc) {
 async function startMotion() {
   try {
     if (typeof DeviceMotionEvent === 'undefined') return;
-    if (DeviceMotionEvent.requestPermission) { // iOS: 반드시 클릭 직후 호출
+    if (DeviceMotionEvent.requestPermission) { // iOS: must be called right after a click
       if (await DeviceMotionEvent.requestPermission() !== 'granted') { $('ms').textContent = '가속도계 권한 거부됨 (GPS만 사용)'; return; }
     }
     window.addEventListener('devicemotion', onMotion);
   } catch (e) { $('ms').textContent = '가속도계 오류: ' + e.message; }
 }
 
-// ---- 오디오 ----
+// ---- Audio ----
 let volNode = null;
-const VOL_BASE = 0.5; // 슬라이더 100% = 이 배율. 이전 1.4 는 리미터 보상 게인과 겹쳐 출력이 RMS -5dBFS·크레스트 4dB 로 포화(카플레이 차량 앰프에서 찢어짐). 0.5 = 피크 -3.4·RMS -12dBFS·크레스트 8.5dB, 150% 도 천장(tanh)이 보장
+const VOL_BASE = 0.5; // slider 100% = this scale. The earlier 1.4 stacked with the limiter's makeup gain and saturated the output to RMS -5dBFS / crest 4dB (distorted on CarPlay car amps). 0.5 = peak -3.4 / RMS -12dBFS / crest 8.5dB; the ceiling (tanh) also guarantees 150%
 function setVol() {
   const v = +$('vol').value; $('volv').textContent = v + '%';
   try { localStorage.setItem('vol', v); } catch (e) {}
   if (volNode) volNode.gain.setTargetAtTime(VOL_BASE * v / 100, ctx.currentTime, 0.03);
 }
-// 시동: 실제 차 시동 녹음(audio/start.wav, CC0, 크랭킹→점화 1.9초)을 그대로 재생. 점화 시점은 녹음상 1.25초 → CRANK.
-// 녹음 로드 실패 시에는 소리 없이 엔진만 시작.
+// Start-up: plays the real car start-up recording (audio/start.wav, CC0, cranking -> ignition, 1.9s) as is. Ignition is at 1.25s in the recording -> CRANK.
+// If the recording fails to load, only the engine starts, silently.
 function startSound() {
   if (!startBuf) return;
   const src = ctx.createBufferSource(); src.buffer = startBuf;
@@ -236,11 +240,11 @@ function startEngine() {
 }
 function stopEngine() {
   if (!ctx || eng !== 'on') return;
-  eng = 'stopping'; engOut.gain.setTargetAtTime(0, ctx.currentTime + 0.5, 0.35); // 회전이 떨어지며 사라짐
+  eng = 'stopping'; engOut.gain.setTargetAtTime(0, ctx.currentTime + 0.5, 0.35); // revs fall and fade out
 }
 function unlockAudio() {
   try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
-  try { // 구형 iOS 대비: 무음 <audio>를 재생하면 웹 오디오도 미디어 채널로 나감
+  try { // for old iOS: playing a silent <audio> routes Web Audio to the media channel too
     const a = document.createElement('audio');
     a.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
     a.loop = true; a.setAttribute('playsinline', ''); a.play().catch(() => {});
@@ -250,22 +254,22 @@ function unlockAudio() {
 async function initAudio() {
   const c = new (window.AudioContext || window.webkitAudioContext)();
   try {
-  await c.resume(); // 반드시 사용자 클릭 안에서 호출
+  await c.resume(); // must be called inside a user click
   ctx = c;
   master = ctx.createGain();
   filter = ctx.createBiquadFilter();
   filter.type = 'lowpass';
-  const limiter = ctx.createDynamicsCompressor(); // 클리핑 방지 리미터
+  const limiter = ctx.createDynamicsCompressor(); // limiter to prevent clipping
   limiter.threshold.value = -14; limiter.knee.value = 0; limiter.ratio.value = 20; limiter.attack.value = 0.003; limiter.release.value = 0.1;
-  const limiter2 = ctx.createWaveShaper(); // 마지막 안전장치: 부드러운 클리퍼 (출력이 0.95를 넘지 않음)
+  const limiter2 = ctx.createWaveShaper(); // last safety net: soft clipper (output never exceeds 0.95)
   const crv = new Float32Array(2049); for (let k = 0; k < crv.length; k++) { const x = (k / 1024 - 1) * 2; crv[k] = 0.95 * Math.tanh(x); }
   limiter2.curve = crv; limiter2.oversample = '2x';
-  volNode = ctx.createGain(); setVol(); // 사용자 볼륨: 리미터(-14dB) 뒤에서 키워서 평균 소리를 크게, 피크는 0dBFS 아래로
-  engOut = ctx.createGain(); fxBus = ctx.createGain(); // engOut: 엔진음 on/off, fxBus: 시동 효과음(엔진과 별개)
+  volNode = ctx.createGain(); setVol(); // user volume: raised after the limiter (-14dB) to make the average louder while peaks stay below 0dBFS
+  engOut = ctx.createGain(); fxBus = ctx.createGain(); // engOut: engine sound on/off, fxBus: start-up effect sound (separate from the engine)
   fxBus.connect(limiter);
-  shiftG = ctx.createGain(); // 변속 점화 컷 전용 (시동/정지용 engOut 과 분리)
+  shiftG = ctx.createGain(); // dedicated to shift ignition cut (separate from the start/stop engOut)
   filter.connect(shiftG).connect(engOut).connect(master); buildStereo(master, limiter); limiter.connect(volNode).connect(limiter2).connect(ctx.destination);
-  await fetch('audio/start.wav').then(r => r.ok ? r.arrayBuffer() : null).then(b => b && c.decodeAudioData(b)).then(b => { startBuf = b; }).catch(() => {}); // 시동음(선택)
+  await fetch('audio/start.wav').then(r => r.ok ? r.arrayBuffer() : null).then(b => b && c.decodeAudioData(b)).then(b => { startBuf = b; }).catch(() => {}); // start-up sound (optional)
   const bufs = await Promise.all([...Array(LOOPS)].map((_, i) =>
     fetch(`audio/loop${i}.wav`).then(r => { if (!r.ok) throw new Error('음원 ' + r.status); return r.arrayBuffer(); }).then(b => ctx.decodeAudioData(b))));
   voices = bufs.map(buf => {
@@ -282,11 +286,11 @@ async function initAudio() {
   } catch (e) { if (ctx === c) { ctx = null; voices = null; synth = null; } c.close?.(); throw e; }
 }
 
-// 합성 엔진: 엔진 1차 주파수(rpm/60 Hz) 하나에 실측 차수별 세기를 얹음 (S2000 실내 영상 7000~8800rpm 분석값, dB)
-const NOISE_K = 4; // 차수 사이 광대역 잡음 세기 (tools/compare.sh 로 영상과 맞춤)
-// 차체·배기 고정 공명: rpm 이 변해도 주파수는 그대로. 낮은 rpm 일수록 높은 차수가 이 언덕(700~1100Hz) 안에 들어와 상대적으로 세진다.
-// 기준 영상(S2000-A 3100~8800rpm)에서 tools/resonance.py 로 분리 측정하고 tools/fit_filters.py 로 biquad 3개에 맞춘 값 (근사오차 1.0dB)
-const JITTER = 0.012, LOAD_DB = 5.5, OVER_DB = 6, LOW_DB = 8, HIGH_DB = 7; // 회전 변동 비율 / 가속-정속 6~12차 차이 / 감속 3차 이상 증가 / 3500rpm 부근 6차 이상·13차 이상 보정 (dB) — tools/loadsplit.py 측정값
+// Synth engine: puts measured per-order levels on a single engine 1st-order frequency (rpm/60 Hz) (S2000 cabin video 7000~8800rpm analysis values, dB)
+const NOISE_K = 4; // broadband noise level between orders (matched to the video with tools/compare.sh)
+// Fixed body/exhaust resonance: frequency stays put as rpm changes. At lower rpm, higher orders fall inside this hump (700~1100Hz) and get relatively louder.
+// measured separately from the reference video (S2000-A 3100~8800rpm) with tools/resonance.py, then fitted to 3 biquads with tools/fit_filters.py (fit error 1.0dB)
+const JITTER = 0.012, LOAD_DB = 5.5, OVER_DB = 6, LOW_DB = 8, HIGH_DB = 7; // rpm jitter ratio / accel-vs-cruise gap for orders 6~12 / increase for orders 3+ on decel / corrections near 3500rpm for orders 6+ and 13+ (dB) - values measured with tools/loadsplit.py
 const t_set = (n, f, g, t) => { n.frequency.setTargetAtTime(f, t, 0.05); n.gain.setTargetAtTime(g, t, 0.1); };
 function initSynth() {
   const resNodes = RES_FILTERS.map(([type, f, Q, gain]) => {
@@ -299,27 +303,35 @@ function initSynth() {
   ORDER_DB.forEach((db, k) => imag[k + 1] = Math.pow(10, db / 20) / resp[k]);
   const wave = ctx.createPeriodicWave(new Float32Array(imag.length), imag);
   const o1 = ctx.createOscillator(); o1.setPeriodicWave(wave);
+  // half orders (0.5, 1.5, ... 8.5): oscillators with only the odd harmonics of the rpm/120 Hz fundamental. A real car has energy between integer orders too, from cycle-to-cycle variation of four-stroke combustion - without it the sound is too regular, like a 'laser' (tools/RESEARCH_SOUND.md)
+  const imagH = new Float32Array(2 * HALF_DB.length + 1), fh = Float32Array.from(HALF_DB, (_, k) => (k + .5) * ORDER_REF_RPM / 60);
+  const respH = new Float32Array(fh.length).fill(1), mH = new Float32Array(fh.length), pH = new Float32Array(fh.length);
+  resNodes.forEach(n => { n.getFrequencyResponse(fh, mH, pH); mH.forEach((m, i) => respH[i] *= m); });
+  HALF_DB.forEach((db, k) => imagH[2 * k + 1] = Math.pow(10, db / 20) / respH[k]);
+  const o2 = ctx.createOscillator(); o2.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(imagH.length), imagH));
+  const g2 = ctx.createGain();
   const g1 = ctx.createGain(), gn = ctx.createGain();
-  // 부하·rpm 별 음색 (tools/loadsplit.py 로 기준 영상에서 측정): 셸프 3개가 rpm 에 따라 움직인다
-  //  shLoad: 6차 이상 — 낮은 rpm 보정 + 스로틀 부하 (같은 rpm 에서 가속은 정속보다 6~12차가 약 5.5dB 큼)
-  //  shHigh: 13차 이상 — 낮은 rpm 에서 영상이 약 7dB 더 큼
-  //  shOver: 3차 이상 — 감속(스로틀 닫힘)에서 영상이 더 큼
+  // Timbre by load and rpm (measured from the reference video with tools/loadsplit.py): three shelves move with rpm
+  // shLoad: orders 6+ - low-rpm correction + throttle load (at the same rpm, accel is ~5.5dB louder than cruise at orders 6~12)
+  // shHigh: orders 13+ - the video is ~7dB louder at low rpm
+  // shOver: orders 3+ - the video is louder on decel (throttle closed)
   const mkShelf = () => { const n = ctx.createBiquadFilter(); n.type = 'highshelf'; n.Q.value = 0.7; return n; };
   const shLoad = mkShelf(), shHigh = mkShelf(), shOver = mkShelf();
   const nb = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = nb.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   const ns = ctx.createBufferSource(); ns.buffer = nb; ns.loop = true;
-  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.5; // 영상: 잡음이 약 2.5차(=rpm/24 Hz) 부근에 몰리고 위로 갈수록 감소
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.5; // video: noise concentrates around order ~2.5 (= rpm/24 Hz) and falls off above
+  o2.connect(g2).connect(shLoad);
   resNodes.reduce((a, b) => a.connect(b), o1.connect(g1).connect(shLoad).connect(shHigh).connect(shOver)).connect(synthMix);
-  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.7; // 위쪽으로 가파르게 감소
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.7; // steep roll-off above
   ns.connect(bp).connect(lp).connect(gn).connect(synthMix);
-  o1.start(); ns.start();
-  synth = { o1, ns, g1, gn, bp, lp, shLoad, shHigh, shOver };
+  o1.start(); o2.start(); ns.start();
+  synth = { o1, o2, g2, ns, g1, gn, bp, lp, shLoad, shHigh, shOver };
 }
-function setEngine(id) { // 엔진 바꾸기: 합성 그래프를 새 프로필로 다시 만든다 (옛 발진기는 정지)
+function setEngine(id) { // switch engine: rebuild the synth graph with the new profile (old oscillators stopped)
   if (!Object.hasOwn(ENGINES, id) || id === engineId) return;
   applyEngine(id); try { localStorage.setItem('engine', id); } catch (e) {}
-  if (ctx && synth) { try { synth.o1.stop(); synth.ns.stop(); } catch (e) {} initSynth(); }
+  if (ctx && synth) { try { synth.o1.stop(); synth.o2.stop(); synth.ns.stop(); } catch (e) {} initSynth(); }
   rpm = Math.min(REDLINE, Math.max(IDLE, rpm)); gear = Math.min(gear, KMH_PER_KRPM.length - 1);
   setModeLabel();
 }
@@ -334,14 +346,14 @@ function setMode(m) {
   setModeLabel();
 }
 
-// 변속 효과: 얕은 토크 저하만 (기준 영상 실측 변속 음량 하락 평균 -1dB. 점화 컷·팝 없음, tools/RESEARCH.md §4)
-function shiftFx() { // 오토: 점화 컷·팝 없이 부드러운 토크 저하만
+// Shift effect: only a shallow torque dip (measured average shift level drop in the reference video is -1dB; no ignition cut or pop, tools/RESEARCH.md section 4)
+function shiftFx() { // auto: only a smooth torque dip, no ignition cut or pop
   const t = ctx.currentTime;
   shiftG.gain.cancelScheduledValues(t); shiftG.gain.setValueAtTime(shiftG.gain.value, t);
   shiftG.gain.linearRampToValueAtTime(0.85, t + 0.025); shiftG.gain.linearRampToValueAtTime(1, t + 0.16);
 }
 
-// RPM에 가까운 두 루프를 크로스페이드하고, 각 루프는 playbackRate로 피치 보정
+// Crossfade the two loops closest to the RPM, and pitch-correct each loop with playbackRate
 function updateAudio(rpm, throttle) {
   const t = ctx.currentTime;
   let lo = 0;
@@ -354,46 +366,50 @@ function updateAudio(rpm, throttle) {
     v.src.playbackRate.setTargetAtTime(Math.max(0.3, rpm / NOMINAL_RPM[i]), t, 0.05);
   });
   if (synth) {
-    wob += (Math.random() * 2 - 1 - wob) * 0.06; // 실제 엔진처럼 회전이 미세하게 흔들림 (완벽히 일정한 음은 귀가 피곤함). 기준 영상의 정속 rpm 변동이 앱보다 훨씬 컸다
-    synth.o1.frequency.setTargetAtTime(rpm / 60 * (1 + JITTER * (1 + 0.8 * (1 - throttle)) * wob), t, 0.03); // 가벼운 부하일수록 더 불규칙
-    const fOrd = rpm / 60, loadW = clamp01((throttle - 0.15) / 0.7) * (1 - overrun); // 0=정속, 1=가속
-    const baseLoad = clamp01((rpm - 5000) / 2000); // 기본 음색(ORDER_DB·공명)이 맞춰진 부하: 5000rpm 이하는 정속, 7000rpm 이상은 가속(풀가속 영상에서 측정)
+    wob += (Math.random() * 2 - 1 - wob) * 0.06; // slight rpm wobble like a real engine (a perfectly constant tone is tiring to hear). The reference video's cruise rpm variation was much larger than the app's
+    synth.o1.frequency.setTargetAtTime(rpm / 60 * (1 + JITTER * (1 + 0.8 * (1 - throttle)) * wob), t, 0.03); // more irregular at lighter load
+    synth.o2.frequency.setTargetAtTime(rpm / 120 * (1 + JITTER * (1 + 0.8 * (1 - throttle)) * wob), t, 0.03);
+    wob2 += (Math.random() * 2 - 1 - wob2) * 0.15; // cycle-to-cycle variation of half-order amplitude (combustion irregularity)
+    synth.g2.gain.setTargetAtTime(HALF_K * (1 + 0.6 * wob2), t, 0.03);
+    const fOrd = rpm / 60, loadW = clamp01((throttle - 0.15) / 0.7) * (1 - overrun); // 0 = cruise, 1 = accel
+    const baseLoad = clamp01((rpm - 5000) / 2000); // load the base timbre (ORDER_DB / resonance) is tuned for: cruise at <=5000rpm, accel at >=7000rpm (measured from full-throttle video)
     t_set(synth.shLoad, Math.min(8000, 5 * fOrd), LOW_DB * clamp01((5000 - rpm) / 1500) + LOAD_DB * clamp01((rpm - 3000) / 2000) * (loadW - baseLoad), t);
     t_set(synth.shHigh, Math.min(8000, 10 * fOrd), HIGH_DB * clamp01((6500 - rpm) / 2500), t);
     t_set(synth.shOver, Math.min(8000, 2.5 * fOrd), OVER_DB * overrun * clamp01((rpm - 3000) / 1000), t);
     const r = rpm / REDLINE;
-    synth.g1.gain.setTargetAtTime(0.9 + 0.5 * throttle, t, 0.05);
+    wob3 += (Math.random() * 2 - 1 - wob3) * 0.25;
+    synth.g1.gain.setTargetAtTime((0.9 + 0.5 * throttle) * (1 + 0.25 * wob3), t, 0.03); // frame-to-frame variation of dominant-order amplitude (combustion irregularity) ~ 1~2dB in the real-car video
     synth.bp.frequency.setTargetAtTime(rpm / 24, t, 0.05);
     synth.lp.frequency.setTargetAtTime(rpm / 15, t, 0.05);
-    synth.gn.gain.setTargetAtTime(NOISE_K * (0.5 + 0.5 * throttle) * Math.min(3.2, Math.pow(ORDER_REF_RPM / Math.max(rpm, 3000), 1.3)), t, 0.08); // 영상: 낮은 rpm(3000~5000)에서 차수 사이 잡음이 2차 대비 6~11dB 더 큼
+    synth.gn.gain.setTargetAtTime(NOISE_K * (0.5 + 0.5 * throttle) * Math.min(3.2, Math.pow(ORDER_REF_RPM / Math.max(rpm, 3000), 1.3)), t, 0.08); // video: at low rpm (3000~5000) noise between orders is 6~11dB louder than the 2nd order
   }
-  master.gain.setTargetAtTime((0.5 + 0.2 * throttle) * (1 - 0.2 * overrun), t, 0.1); // 기준 영상(tools/onoff.py): 스로틀 뗀 구간도 가속 중과 전체 레벨이 ±1dB 로 거의 같음(이전: 스로틀 0 에서 -9dB). 감속 중 약간(약 2dB)만 낮춤
-  filter.frequency.setTargetAtTime(Math.min(3000 + 6000 * throttle, soft ? 2500 : 1e9), t, 0.1); // 영상: 스로틀 뗀 구간도 고차가 오히려 +4~6dB 있음(이전: 1.2kHz 위를 잘라 먹먹). 부드럽게=2.5kHz 위 차단
+  master.gain.setTargetAtTime((0.5 + 0.2 * throttle) * (1 - 0.2 * overrun), t, 0.1); // reference video (tools/onoff.py): overall level with throttle lifted is almost the same as under acceleration (+-1dB) (previously -9dB at zero throttle). Lowered only slightly (~2dB) while decelerating
+  filter.frequency.setTargetAtTime(Math.min(3000 + 6000 * throttle, soft ? 2500 : 1e9), t, 0.1); // video: with throttle lifted, high orders are actually +4~6dB (previously cutting above 1.2kHz sounded muffled). Soft = cut above 2.5kHz
 }
 
-// ---- 주행 모델 ----
+// ---- Driving model ----
 function step(dt) {
   clock += dt;
-  const stale = gpsFixAt && performance.now() - gpsFixAt > 3000; // GPS 끊김: 정차하면 폰이 갱신을 멈추는 경우가 있어 짧게(3초). 가속도계 보정이 없으니 터널에서도 3초 뒤 0
-  // GPS 끊김(터널 등): 지도가 없어 마지막 속도를 10초 유지한 뒤 15초에 걸쳐 0 으로. 정차는 GPS 갱신(속도 0)으로 판정. 가속도계는 속도에 쓰지 않음
+  const stale = gpsFixAt && performance.now() - gpsFixAt > 3000; // GPS dropout: phones sometimes stop updating when stopped, so keep it short (3s). With no accelerometer compensation, it also goes to 0 after 3s in a tunnel
+  // GPS dropout (tunnel etc.): no map, so hold the last speed for 10s, then ramp to 0 over 15s. Stopping is detected by GPS updates (speed 0). The accelerometer is not used for speed
   if (stale) { const age = (performance.now() - gpsFixAt) / 1000; gpsLead = 0; gpsSpeed = holdV * (age < 10 ? 1 : Math.max(0, 1 - (age - 10) / 15)); }
   else holdV = gpsSpeed;
-  const target = $('sim').checked ? $('simSpeed').value / 3.6 : gpsSpeed > 0.5 ? Math.max(0, gpsSpeed + gpsLead) : 0; // m/s. gpsLead: GPS 지연(≈0.8초)을 직전 두 픽스의 속도 변화로 앞당김
+  const target = $('sim').checked ? $('simSpeed').value / 3.6 : gpsSpeed > 0.5 ? Math.max(0, gpsSpeed + gpsLead) : 0; // m/s. gpsLead: advances speed using the speed change of the last two fixes to offset GPS latency (~0.8s)
   const sim = $('sim').checked;
-  // 속도는 GPS(도플러)만 사용. 가속도계 적분은 정차 중 20~30km/h 가 남는 원인이라 뺐다 — 가속도계는 방향(좌우 회전)에만 사용
-  // 정차: GPS 가 0.5m/s 미만이거나 끊기면(5초) 0 으로 빠르게 수렴, 그 외엔 1Hz GPS 를 부드럽게 보간
+  // Speed uses GPS (Doppler) only. Integrating the accelerometer left 20~30km/h while stopped, so it was removed - the accelerometer is used only for direction (left/right turns)
+  // Stopped: if GPS is below 0.5m/s or drops out (5s), converge quickly to 0; otherwise smoothly interpolate the 1Hz GPS
   fused = smoothSpeed;
   smoothSpeed += (target - smoothSpeed) * Math.min(1, dt * (target < 0.5 ? 4 : 2));
   if (started) { const lb = { off: '시동 걸기', starting: '시동 중…', on: '시동 끄기', stopping: '정지 중…' }[eng]; if ($('start').textContent !== lb) $('start').textContent = lb; $('start').classList.toggle('on', eng === 'on' || eng === 'starting'); }
   const kmh = Math.max(0, smoothSpeed * 3.6);
   accel += (((kmh - prevSpeed) / Math.max(dt, 0.001)) - accel) * Math.min(1, dt * 3); // km/h/s
   prevSpeed = kmh;
-  const throttle = Math.min(1, Math.max(0, 0.15 + accel / 15)); // 가속 중이면 스로틀 ↑ (GPS 속도 변화로만 계산. 가속도계는 방향 전용)
+  const throttle = Math.min(1, Math.max(0, 0.15 + accel / 15)); // throttle rises while accelerating (computed only from GPS speed change; the accelerometer is direction-only)
   if (!sim) $('ms').textContent = !M.on ? '가속도계: 없음/대기 (GPS만 사용)' : M.ready ? '가속도계: 방향 전용 (속도는 GPS)' : `가속도계: 보정 중 ${M.cal}/3 (가속·감속하면 학습)`;
   else $('ms').textContent = '';
 
-  { // 주행 방향 상태: 센서 횡가속(부호 학습 완료 시) 또는 GPS 방위 변화. 히스테리시스로 깜빡임 방지
-    M.useS = M.ready && Math.abs(M.lc) > (M.useS ? 0.15 : 0.3); // 입력원 전환에 히스테리시스
+  { // driving direction state: sensor lateral accel (once sign learning is done) or GPS heading change. Hysteresis prevents flicker
+    M.useS = M.ready && Math.abs(M.lc) > (M.useS ? 0.15 : 0.3); // hysteresis on input source switching
     const useS = M.useS;
     const raw = useS ? M.lS * (M.lc < 0 ? -1 : 1) : (stale ? 0 : M.gpsLat);
     latShow += (raw - latShow) * Math.min(1, dt * 4);
@@ -406,18 +422,18 @@ function step(dt) {
     if ($('turnTx').textContent !== tx) $('turnTx').textContent = tx;
     $('turnG').textContent = moving ? `횡G ${(latShow / 9.8).toFixed(2)}${useS ? '' : ' (GPS)'}` : '';
   }
-  overrun += (clamp01((-accel - 1) / 3) * (kmh > 5 ? 1 : 0) - overrun) * Math.min(1, dt * 4); // 감속(스로틀 닫힘) 정도: 약 -1~-4 km/h/s
+  overrun += (clamp01((-accel - 1) / 3) * (kmh > 5 ? 1 : 0) - overrun) * Math.min(1, dt * 4); // deceleration (throttle closed) amount: about -1~-4 km/h/s
   let rpmWanted = kmh / KMH_PER_KRPM[gear] * 1000;
   const g0 = gear;
-  if (clock - lastShift >= SHIFT_GAP) { // 변속 간격 제한
+  if (clock - lastShift >= SHIFT_GAP) { // shift interval limit
     if (rpmWanted > AUTO.up(throttle) && gear < KMH_PER_KRPM.length - 1) gear++;
-    else if (throttle < 0.3 && gear < KMH_PER_KRPM.length - 1 && kmh / KMH_PER_KRPM[gear + 1] * 1000 > AUTO.cruiseMin) gear++; // 정속: 높은 기어로
+    else if (throttle < 0.3 && gear < KMH_PER_KRPM.length - 1 && kmh / KMH_PER_KRPM[gear + 1] * 1000 > AUTO.cruiseMin) gear++; // cruise: shift to a higher gear
     else if (rpmWanted < AUTO.down && gear > 0) gear--;
-    else if (throttle > 0.7 && rpmWanted < AUTO.kickMax && gear > 0 && kmh / KMH_PER_KRPM[gear - 1] * 1000 < AUTO.kickCap) gear--; // 킥다운
+    else if (throttle > 0.7 && rpmWanted < AUTO.kickMax && gear > 0 && kmh / KMH_PER_KRPM[gear - 1] * 1000 < AUTO.kickCap) gear--; // kickdown
     if (gear !== g0) { lastShift = clock; if (eng === 'on' && ctx) shiftFx(); }
   }
   rpmWanted = Math.min(REDLINE, Math.max(IDLE, kmh / KMH_PER_KRPM[gear] * 1000) + throttle * 400);
-  if (eng === 'starting') { // 크랭킹(엔진 무음) → 점화 → 순간 회전 → 공회전 안착
+  if (eng === 'starting') { // cranking (engine silent) -> ignition -> instant revving -> settle to idle
     engT += dt;
     if (engT < CRANK) rpmWanted = 0;
     else { if (engT - dt < CRANK) { rpm = 350; engOut.gain.setTargetAtTime(1, ctx.currentTime, 0.04); } if (engT < CRANK + 0.5) rpmWanted = Math.max(rpmWanted, 2200); if (engT > CRANK + 2.2) eng = 'on'; }
@@ -425,10 +441,10 @@ function step(dt) {
   if (eng === 'starting' && engT < CRANK) rpm = 0;
   else if (eng === 'stopping') { rpm *= Math.exp(-dt * 2.4); if (rpm < 120) { rpm = 0; eng = 'off'; } }
   else if (eng === 'off') rpm = 0;
-  else { const r0 = rpm; rpm += (rpmWanted - rpm) * Math.min(1, dt * (eng === 'starting' ? 9 : 6)); // 변속 시 RPM이 부드럽게 떨어짐
+  else { const r0 = rpm; rpm += (rpmWanted - rpm) * Math.min(1, dt * (eng === 'starting' ? 9 : 6)); // rpm falls smoothly on a shift
     rpmDot += ((rpm - r0) / Math.max(dt, 0.001) - rpmDot) * Math.min(1, dt * 10); }
 
-  if (ctx && (eng === 'on' || eng === 'starting' || eng === 'stopping') && (eng !== 'starting' || engT >= CRANK)) updateAudio(btComp && eng === 'on' ? Math.min(REDLINE, Math.max(IDLE, rpm + rpmDot * BT_LAT)) : rpm, throttle); // 블루투스 지연 보상: 지연된 만큼 앞선 rpm 재생
+  if (ctx && (eng === 'on' || eng === 'starting' || eng === 'stopping') && (eng !== 'starting' || engT >= CRANK)) updateAudio(btComp && eng === 'on' ? Math.min(REDLINE, Math.max(IDLE, rpm + rpmDot * BT_LAT)) : rpm, throttle); // Bluetooth latency compensation: play the rpm ahead by the latency
   $('speed').textContent = Math.round(kmh);
   $('rpm').textContent = Math.round(rpm);
   $('gear').textContent = gear + 1;
@@ -454,23 +470,23 @@ function startGPS() {
   navigator.geolocation.watchPosition(p => {
     const c = p.coords;
     gpsFixAt = performance.now();
-    if (Number.isFinite(c.speed)) gpsSpeed = Math.max(0, c.speed); // 도플러 속도(지도 앱과 같은 방식)
-    else { // speed가 null이면 최근 8초 위치로 계산. 8초 이동이 정확도 오차 원 안이면 위치 흔들림=정지 (이전: 1초에 1.5m/s 이상이면 속도 → 정차 중 20~30km/h, tools/stop_test.js)
+    if (Number.isFinite(c.speed)) gpsSpeed = Math.max(0, c.speed); // Doppler speed (same method as map apps)
+    else { // if speed is null, compute from the last 8s of positions. If 8s of movement is inside the accuracy circle, position jitter = stopped (previously: speed if over 1.5m/s in 1s -> 20~30km/h while stopped, tools/stop_test.js)
       posHist.push({ c, t: p.timestamp });
       while (posHist.length > 1 && (p.timestamp - posHist[0].t > 8000 || posHist[0].t >= p.timestamp)) posHist.shift();
       const a = posHist[0], acc = c.accuracy ?? 0, dt = (p.timestamp - a.t) / 1000;
-      if (dt >= 3 && acc <= 100 && haversine(a.c, c) > Math.max(6, 1.2 * acc)) { // 움직임 인정 → 속도는 약 3초 전 위치와의 거리로(지연 줄임)
+      if (dt >= 3 && acc <= 100 && haversine(a.c, c) > Math.max(6, 1.2 * acc)) { // movement accepted -> speed from the distance to the position ~3s ago (reduces latency)
         const b = posHist.find(h => p.timestamp - h.t <= 3500) || a;
         gpsSpeed = haversine(b.c, c) / Math.max(1, (p.timestamp - b.t) / 1000);
       } else gpsSpeed = 0;
     }
     gpsLead = prevFix && p.timestamp > prevFix.t && p.timestamp - prevFix.t <= 3000 && gpsSpeed > 0.5 ? Math.max(-3, Math.min(3, (gpsSpeed - prevFix.v) / ((p.timestamp - prevFix.t) / 1000))) * 0.8 : 0;
     if (prevFix && p.timestamp > prevFix.t && p.timestamp - prevFix.t <= 3000) calibrate((gpsSpeed - prevFix.v) / ((p.timestamp - prevFix.t) / 1000));
-    if (Number.isFinite(c.heading) && gpsSpeed > 2 && prevHead && p.timestamp > prevHead.t && p.timestamp - prevHead.t < 3000) { // 방위(시계방향 +) 변화 → 우회전 +
+    if (Number.isFinite(c.heading) && gpsSpeed > 2 && prevHead && p.timestamp > prevHead.t && p.timestamp - prevHead.t < 3000) { // heading (clockwise +) change -> right turn +
       const dpsi = ((c.heading - prevHead.h + 540) % 360 - 180) * Math.PI / 180;
       M.gpsLat = gpsSpeed * dpsi / ((p.timestamp - prevHead.t) / 1000);
       learnLat();
-    } else M.gpsLat = 0; // 방위 없음·간격 김·저속이면 마지막 회전값이 남지 않게 0
+    } else M.gpsLat = 0; // no heading, long gap, or low speed: zero it so the last turn value doesn't linger
     prevHead = Number.isFinite(c.heading) ? { h: c.heading, t: p.timestamp } : null;
     prevFix = { v: gpsSpeed, t: p.timestamp };
     $('st').textContent = `GPS 정확도 ±${Math.round(c.accuracy ?? 0)}m`; if ($('gpsdot')) $('gpsdot').textContent = `● GPS ±${Math.round(c.accuracy ?? 0)}m`;
@@ -478,17 +494,16 @@ function startGPS() {
   { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
 }
 
-// ---- 시작 ----
+// ---- Start ----
 try { const v = localStorage.getItem('vol'); if (v !== null) $('vol').value = v; } catch (e) {}
 $('vol').oninput = setVol; setVol();
 try { soft = localStorage.getItem('soft') === '1'; } catch (e) {}
-if ($('stereo')) { const lab = () => $('stereo').textContent = '스테레오: ' + (stereoOn ? '켬' : '끔'); lab(); $('stereo').onclick = () => { stereoOn = !stereoOn; lab(); try { localStorage.setItem('stereo', stereoOn ? 'on' : 'off'); } catch (e) {} if (ctx && stDry) { const t = ctx.currentTime; stDry.gain.setTargetAtTime(stereoOn ? 0 : 1, t, 0.05); stWet.gain.setTargetAtTime(stereoOn ? 1 : 0, t, 0.05); } }; }
 if ($('shiftm')) { const lab = () => $('shiftm').textContent = '변속: ' + (shiftMode === 'sport' ? '스포츠' : '노멀'); lab(); $('shiftm').onclick = () => { shiftMode = shiftMode === 'sport' ? 'normal' : 'sport'; AUTO = PATTERNS[shiftMode]; lab(); try { localStorage.setItem('shift', shiftMode); } catch (e) {} }; }
 if ($('soft')) { $('soft').textContent = soft ? '음색: 부드럽게' : '음색: 선명'; $('soft').onclick = () => { soft = !soft; $('soft').textContent = soft ? '음색: 부드럽게' : '음색: 선명'; try { localStorage.setItem('soft', soft ? 1 : 0); } catch (e) {} }; }
 try { const m = localStorage.getItem('mode'); if (m === 'synth' || m === 'sample') mode = m; } catch (e) {}
 setModeLabel();
 if (engineIds().length > 1) { $('engine').style.display = ''; $('engine').textContent = '엔진: ' + ENGINES[engineId].name; $('engine').onclick = () => { const ids = engineIds(); setEngine(ids[(ids.indexOf(engineId) + 1) % ids.length]); $('engine').textContent = '엔진: ' + ENGINES[engineId].name; }; }
-// 잠금화면·차량 화면·핸들 버튼 연동 (무음 <audio> 가 재생 중일 때 iOS 가 미디어 세션으로 인식)
+// Lock screen / car display / steering wheel button integration (iOS treats it as a media session while the silent <audio> is playing)
 if ('mediaSession' in navigator) {
   try {
     navigator.mediaSession.metadata = new MediaMetadata({ title: '엔진 사운드', artist: 'PocketV8', artwork: [{ src: 'icon-512.png', sizes: '512x512', type: 'image/png' }] });
@@ -505,10 +520,10 @@ $('sim').onchange = e => $('simSpeed').disabled = !e.target.checked;
 $('start').onclick = async () => {
   if (started) { if (ctx.state !== 'running') ctx.resume(); if (eng === 'on') stopEngine(); else if (eng === 'off') startEngine(); return; }
   $('start').disabled = true; $('st').textContent = '음원 로딩 중…';
-  unlockAudio(); // iOS: 무음 스위치/블루투스에서도 재생되도록 오디오 세션을 '재생'으로 (반드시 클릭 직후 동기 호출)
+  unlockAudio(); // iOS: set the audio session to 'playback' so it plays even with the silent switch/Bluetooth (must be called synchronously right after a click)
   try {
-    const ap = initAudio(); ap.catch(() => {}); // 오디오 컨텍스트를 클릭 직후 동기적으로 만들고 resume (권한 팝업 뒤엔 사용자 활성화가 사라질 수 있음)
-    await startMotion(); // iOS 권한 팝업
+    const ap = initAudio(); ap.catch(() => {}); // create and resume the audio context synchronously right after the click (user activation can be lost after a permission popup)
+    await startMotion(); // iOS permission popup
     await ap;
     startGPS();
     started = true; $('start').disabled = false; startEngine();
@@ -516,24 +531,34 @@ $('start').onclick = async () => {
   } catch (e) { $('st').textContent = '오류: ' + e.message; $('start').disabled = false; }
 };
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && ctx && ctx.state !== 'running') ctx.resume().catch(() => {}); // iOS: 전화·앱 전환 후 소리 복구
+  if (document.visibilityState === 'visible' && ctx && ctx.state !== 'running') ctx.resume().catch(() => {}); // iOS: restore sound after a call or app switch
   if (document.visibilityState === 'visible' && started && 'wakeLock' in navigator)
     navigator.wakeLock.request('screen').then(w => wakeLock = w).catch(() => {});
 });
-const APP_VER = 'v15'; // sw.js 의 VER 과 항상 같이 올릴 것 (화면에 표시되는 실행 중 버전)
+const APP_VER = 'v16'; // always bump together with VER in sw.js (running version shown on screen)
 if ($('ver')) $('ver').textContent = '버전 ' + APP_VER;
-// 업데이트: 새 서비스워커가 받아지면(skipWaiting+claim) 버튼이 "새 버전 적용"으로 바뀌고, 누르면 다시 불러온다 (주행 중 소리가 끊기지 않게 자동 새로고침은 하지 않음)
+if ($('hver')) $('hver').textContent = APP_VER; // version on the main screen
+// Update: when a new service worker is fetched (skipWaiting+claim) the page reloads by itself, but only while the engine is off (never cuts the sound while driving);
+// if the engine is running the button becomes 'apply new version' and the reload happens as soon as the engine stops. The app also checks for updates on open, on returning to the foreground and every 10 minutes.
 if ('serviceWorker' in navigator && $('upd')) {
-  const upd = $('upd'); let fresh = false; const had = !!navigator.serviceWorker.controller;
+  const upd = $('upd'); let fresh = false; let had = !!navigator.serviceWorker.controller; // false on first install: the first controllerchange is just the new worker claiming this page
     const label = () => { upd.textContent = fresh ? '새 버전 적용 (눌러서 다시 열기)' : '업데이트 확인'; };
   navigator.serviceWorker.register('sw.js').then(label, () => { upd.style.display = 'none'; });
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { fresh = true; label(); } });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { fresh = true; label(); autoApply(); } else had = true; });
+  let reloading = false;
+  let offSince = 0; // reload only after the engine has been off for 4 s, so the stop fade-out tail is never cut
+  const autoApply = () => { if (eng !== 'off') offSince = 0; else if (!offSince) offSince = Date.now(); if (fresh && !reloading && offSince && Date.now() - offSince > 4000) { reloading = true; location.reload(); } };
+  setInterval(autoApply, 2000); // reload right after the engine is turned off
+  const check = () => navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {});
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+  setInterval(() => { if (!document.hidden) check(); }, 600000);
+  check();
   upd.onclick = async () => {
     if (fresh) return location.reload();
     upd.textContent = '확인 중…';
     try {
       const reg = await navigator.serviceWorker.getRegistration(); await reg.update();
-      await new Promise(r => setTimeout(r, 6000)); // 새 버전을 받아 활성화될 시간
+      await new Promise(r => setTimeout(r, 6000)); // time for the new version to download and activate
     } catch (e) { upd.textContent = '확인 실패 (네트워크?)'; return; }
     if (fresh) return location.reload();
     upd.textContent = '최신 버전입니다 (' + APP_VER + ')';

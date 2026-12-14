@@ -1,167 +1,167 @@
-# 엔진 소리 조사 노트 (레이싱 게임·합성 연구)
+# Engine sound research notes (racing games and synthesis research)
 
-"소리가 인위적이다"를 줄이기 위해 레이싱 게임과 엔진 합성 연구가 어떻게 하는지 조사한 기록.
-**무엇을 찾았는지 / 우리 앱에 무엇이 해당되는지 / 실제로 측정해 보니 어땠는지**를 구분해서 적는다.
-(조사일 2026-12-14. 출처의 주장은 "출처가 그렇게 말함"이지 우리가 검증한 사실이 아니다. 검증한 것은 맨 아래 "측정" 절에만 적는다.)
+A record of how racing games and engine-synthesis research work, investigated to reduce the "artificial" feel of the sound.
+We separate **what we found / what applies to our app / what we actually measured**.
+(Survey date 2026-12-14. Claims from sources are "the source says so", not facts we verified. What we verified appears only in the "Measurements" section below.)
 
-## 1. 레이싱 게임이 쓰는 방식
+## 1. Methods used by racing games
 
-| 방식 | 내용 | 출처 |
+| Method | Description | Source |
 |---|---|---|
-| **rpm 구간별 루프 뱅크** | 실제 차를 다이노에서 일정 rpm(약 500~1000rpm 간격)으로 돌리며 녹음 → 재생 때 가까운 두 루프를 크로스페이드(등파워 또는 log-rpm 가중)하고, 각 루프를 `현재rpm / 녹음rpm` 비율로 피치 보정 | Boom Library, Designing Sound |
-| **가속(on-load) / 감속(off-load) 별도 녹음** | 스로틀을 연 상태와 닫은 상태(엔진 브레이크)를 각각 녹음해 스로틀 값으로 섞는다 | Boom Library |
-| **off 녹음이 없을 때** | 단순히 작게 하지 않고 고음을 깎는 DSP 로 "가벼운 소리"를 만든다 | Boom Library |
-| **루프 간격 제한** | 한 루프를 수백 rpm 이상 피치 변형하면 티가 난다. 서로 다른 엔진 사이클 위상의 루프를 섞으면 일부가 상쇄될 수 있다 | Boom Library |
-| **물리 변수 연동 다층 모델** | Forza 는 부품별 rpm·스로틀·부하 등 수백 개 파라미터로 층(layer)을 조절 (2014년 글, 이후 세대 방식은 미확인) | Designing Sound |
-| **그레뉼러(granular)** | 스로틀을 직접 입력받아 on/off 램프 파일을 전환·혼합. 옛 방식은 펄스 그레인으로 톤을 생성 | Designing Sound, GitHub 프로젝트들 |
-| **합성(연구 계열)** | 점화 순서대로 펄스열을 만들고, 배기·흡기를 **공명 필터 또는 임펄스 응답 컨볼루션**으로 통과시킨다 | 연구 문헌 |
+| **Loop bank per rpm range** | Record a real car on a dyno at fixed rpm (roughly every 500~1000rpm) → on playback, crossfade the two nearest loops (equal power or log-rpm weighting) and pitch-correct each loop by the ratio `current rpm / recorded rpm` | Boom Library, Designing Sound |
+| **Separate recordings for acceleration (on-load) / deceleration (off-load)** | Record with the throttle open and closed (engine braking) and mix them by the throttle value | Boom Library |
+| **When no off recording exists** | Instead of simply lowering the volume, create a "lighter sound" with DSP that cuts the high frequencies | Boom Library |
+| **Loop spacing limit** | Pitch-shifting one loop by more than a few hundred rpm becomes noticeable. Mixing loops with different engine-cycle phases can partially cancel | Boom Library |
+| **Multi-layer model tied to physics variables** | Forza adjusts layers with hundreds of parameters such as per-part rpm, throttle, and load (a 2014 article; the method of later generations is unconfirmed) | Designing Sound |
+| **Granular** | Takes the throttle directly as input to switch/mix on/off ramp files. The older approach generates the tone with pulse grains | Designing Sound, GitHub projects |
+| **Synthesis (research line)** | Build a pulse train in firing order and pass the exhaust and intake through **resonance filters or impulse-response convolution** | Research literature |
 
-확인하지 못한 것: Assetto Corsa·Gran Turismo·FMOD/Wwise 내부 구성, AngeTheGreat 엔진 시뮬레이터 세부(검색에서 구체 자료 없음). "유명 게임이 정확히 이렇게 한다"고 단정할 근거는 못 찾았다.
+Not confirmed: internal structure of Assetto Corsa, Gran Turismo, and FMOD/Wwise; details of AngeTheGreat's engine simulator (no concrete material found in searches). We found no basis to assert that "famous games do exactly this".
 
-## 2. 우리 앱에 대입
+## 2. Mapping onto our app
 
-| 게임/연구의 요소 | 우리 앱 | 상태 |
+| Element from games/research | Our app | Status |
 |---|---|---|
-| 루프 뱅크 + 크로스페이드 + 피치 보정 | 샘플 모드(CC0 루프 6개) | 구현돼 있음. 단 S2000 이 아니고 고차 성분이 +10~15dB 세서 S2000 에 부적합 → **방식이 아니라 음원 문제** |
-| 점화 펄스 + 공명 필터 | 합성 모드(차수별 dB 표 + 차수 사이 잡음) | 펄스열의 푸리에 표현에 해당. **고정 공명 필터는 없음**(차수 세기는 rpm 따라 같이 이동) |
-| on/off 스로틀 분리 | 스로틀로 마스터 게인·로우패스만 조절 | 부분적(감속 전용 음색 없음) |
-| 물리 변수 다층 | rpm·스로틀만 사용 | 없음 |
-| 회전 불균일(기통별 편차) | ±0.6% rpm 미세 흔들림만 | 최소한 |
+| Loop bank + crossfade + pitch correction | Sample mode (6 CC0 loops) | Implemented. But it is not an S2000 and its high-order components are +10~15dB stronger, so it is unsuitable for the S2000 → **a source problem, not a method problem** |
+| Firing pulses + resonance filters | Synth mode (per-order dB table + noise between orders) | Corresponds to the Fourier representation of the pulse train. **No fixed resonance filter** (order strengths move along with rpm) |
+| On/off throttle separation | Throttle only adjusts master gain and low-pass | Partial (no dedicated deceleration timbre) |
+| Multi-layer physics variables | Only rpm and throttle used | None |
+| Rotational irregularity (per-cylinder deviation) | Only ±0.6% rpm micro-wobble | Minimal |
 
-**음원 제약**: S2000 을 합법적으로 공개 배포할 CC0 녹음이 없고, 유튜브 음원은 공개 저장소에 올릴 수 없다.
-그래서 루프 뱅크를 S2000 으로 만드는 길은 "내 폰에서만 쓰는 비공개 빌드"에 한정된다(사용자 결정 사항, 미결정).
-합성 쪽은 기준 영상에서 **수치만** 추출해 쓰므로 공개 가능하다.
+**Source constraint**: there is no CC0 recording of an S2000 that can be legally distributed publicly, and YouTube audio cannot be uploaded to a public repository.
+So the route of building the loop bank from an S2000 is limited to "a private build used only on my own phone" (user decision, undecided).
+The synth side uses **only numbers** extracted from the reference videos, so it can be published.
 
-## 3. 측정 (실제로 실행해 확인한 것)
+## 3. Measurements (what we actually ran and confirmed)
 
-도구: `tools/resonance.py` — rpm 이 변하면 차수 k 의 소리는 절대주파수 `f = k·rpm/60` 위를 훑고 지나간다.
-`L[프레임,k] (dB) = S[k] (차수 고유 세기) + H(f) (주파수 고정 공명)` 으로 나눠 교대 최소제곱으로 푼다.
-H(f) 는 rpm 이 달라도 항상 같은 주파수에서 소리를 키우는 차체·배기 공명이다.
+Tool: `tools/resonance.py` — when rpm changes, the sound of order k sweeps over the absolute frequency `f = k·rpm/60`.
+We solve by alternating least squares, splitting it as `L[frame,k] (dB) = S[k] (order-specific strength) + H(f) (frequency-fixed resonance)`.
+H(f) is the body/exhaust resonance that always boosts the sound at the same frequencies regardless of rpm.
 
-### 3.1 한계(중요)
-- rpm 범위가 좁으면 S[k] 의 기울기와 H(f) 의 기울기를 **분리할 수 없다**(둘 다 f 에 비례해 변하므로).
-  `S2000-G` 20~29초(rpm 3000~6400)는 H 가 -21~+18dB 로 비현실적으로 흔들려 **공명 추정에서 제외**.
-- `S2000-A` 62~85초(rpm 3100~8800)는 범위가 넓어 신뢰할 만하지만, 그래도 완만한 전체 기울기는 S 와 섞여 있을 수 있다. **봉우리(비선형 부분)만** 믿는다.
+### 3.1 Limitation (important)
+- If the rpm range is narrow, the slope of S[k] and the slope of H(f) **cannot be separated** (both vary in proportion to f).
+  `S2000-G` 20~29 s (rpm 3000~6400) made H swing unrealistically between -21 and +18dB, so it is **excluded from the resonance estimate**.
+- `S2000-A` 62~85 s (rpm 3100~8800) has a wide range and is reasonably trustworthy, but even so the gentle overall slope may be mixed into S. **Trust only the peaks (the non-linear part).**
 
-### 3.2 S2000-A (S2000 실내) H(f)
-- 700~1100Hz 부근이 완만하게 약 +5dB 솟음 (200~400Hz 대비), 2kHz 위로 서서히 감소, 3kHz 위는 -5~-10dB.
-- 차수 세기 S[k] (2차=0dB): 1차 -14, 3차 -17, 4차 -21, 5·6차 -23, 8차 -30, 12차 -32, 24차 -36.
-  → 현재 앱 `ORDER_DB`(7000~8800rpm 에서 직접 측정)와 비슷한 경향.
-- 해석: 실내에서 뚜렷하게 솟는 **좁은 공명 봉우리는 없고** 완만한 언덕 하나다.
+### 3.2 S2000-A (S2000 interior) H(f)
+- Around 700~1100Hz it rises gently by about +5dB (relative to 200~400Hz), declines slowly above 2kHz, and is -5~-10dB above 3kHz.
+- Order strengths S[k] (2nd order = 0dB): 1st -14, 3rd -17, 4th -21, 5th/6th -23, 8th -30, 12th -32, 24th -36.
+  → A trend similar to the app's current `ORDER_DB` (measured directly at 7000~8800rpm).
+- Interpretation: in the cabin there is **no narrow resonance peak** that stands out; it is one gentle hill.
 
-### 3.3 문제 발견: 중회전에서 앱이 너무 "깨끗"했다
-기존 앱 차수 표(`ORDER_DB`)는 7000~8800rpm 에서만 맞춘 것이라 **rpm 이 내려가면 틀린다**.
-정속 비교(`SCN=steps`)로 확인한 수정 전 상태 (앱−영상, dB, ±6 넘으면 눈에 띄게 다름):
+### 3.3 Problem found: at mid rpm the app was too "clean"
+The app's old order table (`ORDER_DB`) was fitted only at 7000~8800rpm, so **it is wrong when rpm drops**.
+State before the fix, confirmed with the steady-state comparison (`SCN=steps`) (app − video, dB; beyond ±6 is visibly different):
 
-| 영상 | rpm 칸 | 7~12차 | 13~24차 평균 | 차수 사이 잡음 |
+| Video | rpm bin | Orders 7~12 | Orders 13~24 mean | Noise between orders |
 |---|---|---|---|---|
-| S2000-A | 3000~4000 | −2~−13 | 영상 −34 / 앱 −45 | 영상 −20 / 앱 −33 |
-| S2000-A | 4300~5000 | 0~−6 | 영상 −36 / 앱 −46 | 영상 −25 / 앱 −31 |
-| S2000-F | 4500~5500 | −6~−11 | 영상 −28 / 앱 −46 | 영상 −25 / 앱 −30 |
+| S2000-A | 3000~4000 | −2~−13 | video −34 / app −45 | video −20 / app −33 |
+| S2000-A | 4300~5000 | 0~−6 | video −36 / app −46 | video −25 / app −31 |
+| S2000-F | 4500~5500 | −6~−11 | video −28 / app −46 | video −25 / app −30 |
 
-원인: 고정 공명(2kHz 위가 줄어드는 특성) 때문에 **rpm 이 낮을수록 같은 차수가 더 센 주파수 대역에 들어가 상대적으로 커지는데**, 앱은 차수 세기를 rpm 과 무관하게 고정해 두었다. 게임/연구의 "공명 필터" 구조가 비어 있던 자리다.
+Cause: because of the fixed resonance (the characteristic that falls off above 2kHz), **the lower the rpm, the more the same order falls into a stronger frequency band and becomes relatively louder**, but the app held order strengths fixed regardless of rpm. This was the gap where the "resonance filter" structure from games/research was missing.
 
-### 3.4 적용한 것 (`index.html`)
-1. **고정 공명 필터** `RES_FILTERS` — lowshelf 106Hz(−1.7dB) + peaking 776Hz(Q 2.0, +5.2dB) + highshelf 1801Hz(−7.2dB). H(f) 근사 오차 RMS 1.0dB.
-   - 7000~8800rpm 에서 맞춘 기존 `ORDER_DB` 를 유지하려고, 기준 8000rpm 에서 각 차수가 필터에서 받는 응답만큼 **미리 빼서**(`getFrequencyResponse`로 계산) 그 rpm 에서는 소리가 안 바뀌게 했다.
-2. **차수 사이 잡음의 rpm 연동** — 잡음 게인 × `min(1.8, (8000/max(rpm,3500))^0.8)`. 영상은 낮은 rpm 에서 잡음이 2차 대비 6~11dB 더 컸다.
+### 3.4 What was applied (`index.html`)
+1. **Fixed resonance filter** `RES_FILTERS` — lowshelf 106Hz (−1.7dB) + peaking 776Hz (Q 2.0, +5.2dB) + highshelf 1801Hz (−7.2dB). H(f) approximation error RMS 1.0dB.
+   - To keep the existing `ORDER_DB` fitted at 7000~8800rpm, the response each order receives from the filter at the reference 8000rpm is **subtracted in advance** (computed with `getFrequencyResponse`), so the sound does not change at that rpm.
+2. **Tying noise between orders to rpm** — noise gain × `min(1.8, (8000/max(rpm,3500))^0.8)`. In the video the noise was 6~11dB higher relative to the 2nd order at low rpm.
 
-### 3.5 적용 후 결과 (같은 방법으로 재측정)
-| 영상 | rpm 칸 | 7~12차 | 13~24차 평균 | 차수 사이 잡음 |
+### 3.5 Results after applying (re-measured with the same method)
+| Video | rpm bin | Orders 7~12 | Orders 13~24 mean | Noise between orders |
 |---|---|---|---|---|
-| S2000-A | 4300~5000 | **+1~−4 (전부 ±5 이내)** | 영상 −36 / 앱 −43 | 영상 −25 / 앱 −27 |
-| S2000-A | 3000~4000 (앱 프레임 3개뿐, 참고용) | 0~−9 | 영상 −34 / 앱 −40 | 영상 −20 / 앱 −26 |
-| S2000-A | 6500~7600 (회귀 확인) | ±4 이내, 수정 전과 동일 | 영상 −46 / 앱 −44 | 영상 −26 / 앱 −30 |
-| S2000-A | 7600~8800 (앱 프레임 5개) | +2~+9 → 수정 전도 +2~+7 로 **원래 있던 차이** | −47 / −48 | −29 / −27 |
-| S2000-F | 4500~5500 | −5~−9 (여전히 약함) | 영상 −28 / 앱 −43 | 영상 −25 / 앱 −26 |
+| S2000-A | 4300~5000 | **+1~−4 (all within ±5)** | video −36 / app −43 | video −25 / app −27 |
+| S2000-A | 3000~4000 (only 3 app frames, for reference) | 0~−9 | video −34 / app −40 | video −20 / app −26 |
+| S2000-A | 6500~7600 (regression check) | within ±4, same as before the fix | video −46 / app −44 | video −26 / app −30 |
+| S2000-A | 7600~8800 (5 app frames) | +2~+9 → +2~+7 before the fix too, a **pre-existing difference** | −47 / −48 | −29 / −27 |
+| S2000-F | 4500~5500 | −5~−9 (still weak) | video −28 / app −43 | video −25 / app −26 |
 
-출력 레벨: 피크 −0.8dBFS, RMS −5.3dBFS (수정 전 −5.1) — 클리핑 여유 변화 없음.
+Output level: peak −0.8dBFS, RMS −5.3dBFS (−5.1 before the fix) — no change in clipping headroom.
 
-### 3.6 남은 것 / 믿으면 안 되는 것
-- **S2000-F 는 여전히 안 맞는다.** 4500rpm↑ 고차가 +15dB 더 세고, 3500rpm대 저차(1~6차)는 오히려 약하다. 주 영상(S2000-A)과 방향이 반대라서 차·배기·마이크 차이로 보고 맞추지 않았다. 즉 "이 앱이 S2000 소리"라는 말은 **영상 1개에 대해서만** 수치로 뒷받침된다.
-- 5000~6000rpm 영상 프레임은 4개뿐이라 비교 불가. VTEC 전환(~6000rpm) 구간은 아직 측정 못 했다.
-- 앱 프레임이 3~5개인 칸은 오차가 크다(앱이 그 rpm 에 머무는 시간이 짧음). 필요하면 `steps` 의 속도 간격을 줄여 재측정.
-- **귀로 들어서 좋아졌는지는 확인하지 못했다.** 수치(스펙트럼)만 개선됐다. 사용자가 들어보고 판단해야 한다.
+### 3.6 What remains / what must not be trusted
+- **S2000-F still does not match.** The high orders above 4500rpm are +15dB stronger, and the low orders (1~6) around 3500rpm are actually weaker. Because the direction is opposite to the main video (S2000-A), we attributed it to differences in car, exhaust, and microphone and did not fit to it. That is, the statement "this app sounds like an S2000" is backed by numbers **for 1 video only**.
+- Only 4 video frames exist at 5000~6000rpm, so comparison is impossible. The VTEC changeover (~6000rpm) region has not been measured yet.
+- Bins with only 3~5 app frames have large error (the app stays at that rpm only briefly). If needed, re-measure with a smaller speed step in `steps`.
+- **We could not confirm by ear whether it improved.** Only the numbers (spectrum) improved. The user must listen and judge.
 
-### 3.7 가속 vs 감속(스로틀 뗌) — 게임 자료와 **반대**로 나옴
-`tools/onoff.py`: rpm 이 400rpm/s 넘게 오르는 프레임=가속, 내리는 프레임=감속으로 나눠 같은 rpm 칸끼리 비교 (S2000-A 40~163초).
+### 3.7 Acceleration vs deceleration (throttle lift) — came out **opposite** to the game sources
+`tools/onoff.py`: frames where rpm rises faster than 400rpm/s are acceleration, frames where it falls are deceleration, and the same rpm bins are compared (S2000-A 40~163 s).
 
-| rpm 칸 | 전체 레벨 가속 / 감속 | 고차(13~24, 2차 대비) 가속 / 감속 |
+| rpm bin | Overall level accel / decel | High orders (13~24, relative to 2nd) accel / decel |
 |---|---|---|
 | 2~3k | −3.9 / −3.3 dB | −25 / −26 |
 | 5~6k | −3.6 / −4.1 | −44 / −38 |
 | 7~8k | −2.9 / −3.1 | −47 / −42 |
 | 8~9k | −2.6 / −2.6 | −50 / −46 |
 
-- 감속 중에도 **전체 레벨이 거의 같고(±1dB), 고차는 오히려 +4~6dB 더 세다.** "off 는 고음을 깎는다"(게임 자료)는 이 영상에서는 성립하지 않았다.
-- 한계: 감속 프레임에 **변속(클러치 끊김) 구간이 섞여** 순수 엔진 브레이크 감속이 아닐 수 있다. 정속 순항은 이 분류에 안 들어간다.
-- 수정 전 앱은 스로틀 0 에서 마스터 −9dB + 1.2kHz 위 차단이라 영상과 크게 달랐다(센서 잡음에도 소리가 출렁임). → 마스터 `0.5+0.2·스로틀`(스로틀 0 에서 −2.9dB), 로우패스 `3000+6000·스로틀 Hz` 로 완화 (v5).
-- 효과(앱 재렌더, 같은 방법): 4300~5000rpm 7~24차 전부 ±4dB 이내, 고차 평균 영상 −36 / 앱 −37, 차수 사이 잡음 −25 / −24. 6500~7600rpm ±4dB 이내. 3000~4000rpm 은 앱 프레임이 1개뿐이라 신뢰 불가.
-- **음색: 부드럽게 토글**: 2.5kHz 위 차단. "계속 들으면 머리가 아프다"는 피드백 대응이며 수치 근거는 없는 청감 선택 사항. 설정은 폰에 저장.
+- Even during deceleration **the overall level is almost the same (±1dB), and the high orders are actually +4~6dB stronger.** "Off cuts the highs" (game sources) did not hold in this video.
+- Limitation: the deceleration frames **include shift (clutch disengaged) segments**, so it may not be pure engine-brake deceleration. Steady cruising does not fall into this classification.
+- Before the fix, the app at throttle 0 had master −9dB + a cut above 1.2kHz, which differed greatly from the video (the sound also surged on sensor noise). → Relaxed to master `0.5+0.2·throttle` (−2.9dB at throttle 0) and low-pass `3000+6000·throttle Hz` (v5).
+- Effect (app re-render, same method): at 4300~5000rpm orders 7~24 are all within ±4dB, high-order mean video −36 / app −37, noise between orders −25 / −24. At 6500~7600rpm within ±4dB. 3000~4000rpm is unreliable because there is only 1 app frame.
+- **Timbre: soft toggle**: cuts above 2.5kHz. A response to the feedback "listening continuously gives me a headache"; it is a by-ear option with no numerical basis. The setting is saved on the phone.
 
-### 3.8 VTEC(~6000rpm) — 단계 미적용
-- 영상 고차(13~24)는 5~6k −44, 6~7k −37 로 6000 부근에서 오르는 듯 보이나, 앱의 현재 곡선이 이미 5~6k, 6.5~7.6k 에서 영상과 ±4dB 이내로 맞는다. 5000~6000rpm 정속 프레임이 4개뿐이라 단계 모양을 못 정함 → **근거 부족으로 미적용.** 5000~6500rpm 정속 구간 영상이 있으면 재시도.
+### 3.8 VTEC (~6000rpm) — step not applied
+- The video's high orders (13~24) are −44 at 5~6k and −37 at 6~7k, so they appear to rise near 6000, but the app's current curve already matches the video within ±4dB at 5~6k and 6.5~7.6k. With only 4 steady-state frames at 5000~6000rpm the shape of the step cannot be determined → **not applied for lack of evidence.** Retry if a video with a steady segment at 5000~6500rpm is available.
 
-### 3.9 카플레이에서 "찢어지는" 소리 — 출력 포화 (v10)
-- 증상: 카플레이(차량 스피커)로 들으면 소리가 심하게 찢어짐.
-- 측정(앱 합성음 렌더, 슬라이더 100%): 피크 −0.8dBFS, **RMS −5.2dBFS, 크레스트 4.4dB**, 샘플의 26% 가 |x|>0.7. 일반 음악 RMS 는 −14dBFS 안팎, 방형파 한계는 −3dBFS. 즉 마지막 `tanh` 클리퍼가 계속 걸려 배음 왜곡이 생기는 상태였다.
-- 원인(추정, 청감 미확인): `DynamicsCompressor` 리미터의 자동 보상 게인 + `VOL_BASE=1.4` 가 겹쳐 출력이 항상 천장에 붙음. 차량 앰프·스피커는 폰 스피커보다 큰 소리와 왜곡을 그대로 키워서 드러낸다.
-- 조치: `VOL_BASE` 1.4 → 0.5. 측정: 0.5 = 피크 −3.4, RMS −11.9, 크레스트 8.5dB, |x|>0.7 0%. (0.3 은 RMS −16 으로 너무 작아 제외.) 음색 회귀는 6500~7600rpm 차수별 −4~+1dB (고차 −50 vs 영상 −46) 로 유지. 앱이 작아진 만큼 폰·차량 볼륨을 올려야 한다. 슬라이더 150% 도 천장은 `tanh` 가 보장.
-- 한계: 포화가 찢어짐의 주원인이라는 건 수치 추정이다. 이것으로도 남으면 카플레이 코덱·대역 문제일 수 있어 "음색: 부드럽게"(2.5kHz 이상 차단)로 구분해 볼 것.
+### 3.9 "Harsh" sound on CarPlay — output saturation (v10)
+- Symptom: when listening through CarPlay (car speakers), the sound is badly harsh.
+- Measurement (app synth render, slider 100%): peak −0.8dBFS, **RMS −5.2dBFS, crest factor 4.4dB**, 26% of samples have |x|>0.7. Typical music RMS is around −14dBFS, and the square-wave limit is −3dBFS. That is, the final `tanh` clipper was constantly engaged, producing harmonic distortion.
+- Cause (estimated, not confirmed by ear): the auto makeup gain of the `DynamicsCompressor` limiter and `VOL_BASE=1.4` overlap, so the output is always pinned to the ceiling. Car amplifiers and speakers amplify and expose louder sound and distortion than phone speakers.
+- Action: `VOL_BASE` 1.4 → 0.5. Measurement: 0.5 = peak −3.4, RMS −11.9, crest factor 8.5dB, |x|>0.7 0%. (0.3 was excluded because RMS −16 is too quiet.) Timbre regression stays at −4~+1dB per order at 6500~7600rpm (high orders −50 vs video −46). Phone/car volume must be raised to make up for the quieter app. Even at slider 150% the ceiling is guaranteed by `tanh`.
+- Limitation: that saturation is the main cause of the harshness is a numerical estimate. If it persists, it may be a CarPlay codec/bandwidth issue, so try to tell them apart with "Timbre: soft" (cut above 2.5kHz).
 
-## 4. 부하·변속·지연 보정 (측정 근거로 적용한 것과 안 한 것)
-모든 항목은 같은 기준 영상(S2000-A)에서 **먼저 측정하고, 차이가 확인된 것만** 넣었다. 부하 구분은 `loadsplit.py`(가속 > +300rpm/s, 정속 |기울기| < 120, 감속 < −300).
+## 4. Load, shift, and latency compensation (what was applied on measured evidence and what was not)
+Every item was **measured first on the same reference video (S2000-A), and only those where a difference was confirmed** were added. Load classification uses `loadsplit.py` (acceleration > +300rpm/s, steady |slope| < 120, deceleration < −300).
 
-### 4.1 적용한 것
-| 항목 | 측정 근거 | 구현 (`index.html`) | 적용 후 |
+### 4.1 What was applied
+| Item | Measured evidence | Implementation (`index.html`) | After applying |
 |---|---|---|---|
-| 부하별 음색 (가속↔정속) | 같은 rpm 에서 정속은 가속보다 6~12차가 4500~6000rpm 에서 −5.4dB, 6000~7500rpm 에서 −6.2dB | 고음 셸프 `shLoad`: 스로틀과 rpm 으로 이득을 움직임 (`LOAD_DB`) | 정속 비교 4300~5000rpm 차수 모두 ±4dB 이내 |
-| 낮은 rpm 보정 | 3000~4000rpm 에서 6차 이상이 약 5~11dB, 13차 이상이 약 7dB 부족 | `shLoad`(`LOW_DB`), `shHigh`(`HIGH_DB`) 를 rpm 이 낮을수록 키움. 차수 사이 잡음 곡선도 낮은 rpm 에서 더 키움 | 3000~4000rpm 차수 −7~+6dB, 13~24차 평균 영상 −34 / 앱 −33dB, 차수 사이 잡음 영상 −20 / 앱 −23dB (이전 −26dB) |
-| 감속(오버런) 음색 | 감속 프레임이 가속보다 3~12차 +1.4(3000~4500) / +6.1(4500~6000) / +3.1dB(6000~7500). 전체 레벨은 평균 약 −2dB | 가속도로 `overrun` 을 계산 → 셸프 `shOver` 상승 + 마스터 −20%(`OVER_DB`) | 가속→정속→감속 렌더에서 감속 구간에 `overrun`=1, 3~12차 상승 확인 |
-| 회전 미세 변동 | 영상 정속 구간 rpm 미세 변동 상대 RMS 4.11%(측정기 한계로 상한), 앱 0.76% | `JITTER` 0.006→0.012, 가벼운 부하일수록 더 흔들림 | 앱 2.03% (영상 쪽으로 이동) |
-| 변속 간격 제한 | 영상의 변속 간격은 약 2초 | `SHIFT_GAP` 1.5초 | 속도 잡음 ±4km/h 에서 최악 속도 변속 횟수 20초당 368회 → 14회 (`gear_test.js`). 가속 중 변속은 약 2초 간격 유지 |
-| 오토 변속 고정 | 앱은 속도로 기어를 추정할 뿐이라 실제 차(수동 포함)의 변속과 싱크가 맞을 수 없음 | `AUTO` 패턴: 가볍게 약 2500rpm, 풀가속 약 5500rpm 에서 변속. 점화 컷·팝 없이 이득 0.85 의 얕은 토크 저하만 | 가속 렌더에서 변속이 4700~5150rpm 에서 일어남 |
-| 블루투스 지연 보상 (옵션) | 블루투스 출력은 0.1~0.3초 늦음 | 체크박스 `bt`: 재생 rpm 을 `rpm + rpmDot × 0.18초`(IDLE~REDLINE 으로 제한)로 앞당김 | 가속 중 +73rpm, 변속 후 하강 중 −955rpm 선행, 범위 이탈 0 (`gear_test.js`). 실제 지연은 기기마다 달라 **귀로 맞춰야 함** |
+| Per-load timbre (accel↔steady) | At the same rpm, steady has orders 6~12 at −5.4dB at 4500~6000rpm and −6.2dB at 6000~7500rpm relative to acceleration | High shelf `shLoad`: gain moved by throttle and rpm (`LOAD_DB`) | Steady comparison at 4300~5000rpm, all orders within ±4dB |
+| Low-rpm correction | At 3000~4000rpm, orders 6 and above are short by about 5~11dB and orders 13 and above by about 7dB | Raise `shLoad` (`LOW_DB`) and `shHigh` (`HIGH_DB`) the lower the rpm. The noise-between-orders curve is also raised more at low rpm | At 3000~4000rpm orders −7~+6dB, orders 13~24 mean video −34 / app −33dB, noise between orders video −20 / app −23dB (previously −26dB) |
+| Deceleration (overrun) timbre | Deceleration frames have orders 3~12 at +1.4 (3000~4500) / +6.1 (4500~6000) / +3.1dB (6000~7500) over acceleration. Overall level about −2dB on average | Compute `overrun` from acceleration → raise shelf `shOver` + master −20% (`OVER_DB`) | In an accelerate→steady→decelerate render, `overrun`=1 and a rise in orders 3~12 confirmed in the deceleration segment |
+| Rotation micro-wobble | Relative RMS of rpm micro-wobble in the video's steady segment is 4.11% (upper bound due to measurement-tool limits), the app 0.76% | `JITTER` 0.006→0.012, wobbles more at lighter loads | App 2.03% (moved toward the video) |
+| Shift interval limit | The video's shift interval is about 2 seconds | `SHIFT_GAP` 1.5 seconds | With ±4km/h speed noise, worst-speed shift count per 20 seconds 368 → 14 (`gear_test.js`). Shifts during acceleration keep about a 2-second interval |
+| Fixed auto shifting | The app only estimates the gear from speed, so it cannot be in sync with the shifts of a real car (including manual) | `AUTO` pattern: shifts at about 2500rpm when light, about 5500rpm at full throttle. No ignition cut or pops, only a shallow torque dip with gain 0.85 | In the acceleration render, shifts occur at 4700~5150rpm |
+| Bluetooth latency compensation (option) | Bluetooth output is 0.1~0.3 seconds late | Checkbox `bt`: advance the playback rpm to `rpm + rpmDot × 0.18 s` (limited to IDLE~REDLINE) | +73rpm during acceleration, −955rpm ahead while falling after a shift, 0 out-of-range (`gear_test.js`). Actual latency differs per device, so it **must be tuned by ear** |
 
-### 4.2 측정했지만 넣지 않은 것 (이득이 측정되지 않음)
-- **변속 순간 음량 감소**: 영상 3회 측정에서 하락은 평균 약 −1dB, 최대 −2.7dB. 큰 감소를 줄 근거가 없다.
-- **점화 주기 동기 잡음 진폭 변조**: 영상의 변조 깊이 0.05 로 거의 없다.
-- **루프 이음매 보정**: 값 불연속 ≤ 0.04σ, 도함수 불연속 0.13~2.49σ 로 들리지 않을 수준.
-- **GPS 정확도 가중**: 정확도 30m·속도 오차 ±3m/s 구간을 넣어도 가속도계 융합이 이미 걸러 오차가 같았다(RMS 0.27m/s, 가중 유무 동일). 코드를 넣지 않았다.
-- **컨볼루션 임펄스 응답**: 3개 biquad 가 측정 H(f) 와 RMS 1.0dB 이내라 기대 이득 ≤ 1dB.
-- **도파관/AudioWorklet 배기 모델**: 이미 고정 공명으로 같은 역할을 한다.
-- **비대칭 웨이브셰이퍼**: 부하별 음색은 셸프로 이미 설명되고 별도 측정 필요가 없다.
-- **레브리미터 컷**: 기어 로직이 약 8500rpm 에서 올려서 리미터에 거의 닿지 않는다.
-- **감속 시 팝/백파이어**: 자연흡기 S2000 은 해당 없음.
-- **변속 중 rpm 하락 모양**: 앱 8534→7794 / 영상 8645→7745 로 이미 맞는다.
-- **킥다운 부스트, 기어 휘파람**: 근거 측정이 어렵거나 없어 보류.
-- **그래뉼러 합성, 시동음 샘플 추가**: 위 측정에서 필요가 확인되지 않았다.
+### 4.2 Measured but not added (no gain measured)
+- **Volume drop at the moment of a shift**: in 3 measurements in the video the drop averaged about −1dB, max −2.7dB. There is no basis for applying a large reduction.
+- **Amplitude modulation of firing-synchronous noise**: the video's modulation depth is 0.05, nearly nonexistent.
+- **Loop seam correction**: value discontinuity ≤ 0.04σ, derivative discontinuity 0.13~2.49σ, at an inaudible level.
+- **GPS accuracy weighting**: even with a segment of accuracy 30m and speed error ±3m/s, the accelerometer fusion already filtered it and the error was the same (RMS 0.27m/s, identical with and without weighting). No code was added.
+- **Convolution impulse response**: the 3 biquads are within RMS 1.0dB of the measured H(f), so the expected gain is ≤ 1dB.
+- **Waveguide/AudioWorklet exhaust model**: the fixed resonance already plays the same role.
+- **Asymmetric waveshaper**: per-load timbre is already explained by the shelves and needs no separate measurement.
+- **Rev-limiter cut**: the gear logic upshifts at about 8500rpm, so it hardly reaches the limiter.
+- **Pops/backfire on deceleration**: not applicable to the naturally aspirated S2000.
+- **Shape of the rpm drop during a shift**: already matches, app 8534→7794 / video 8645→7745.
+- **Kickdown boost, gear whine**: put on hold because supporting measurements are hard or absent.
+- **Granular synthesis, adding start-up sound samples**: need not confirmed by the measurements above.
 
-### 4.3 이 절의 한계
-- 부하 구분은 rpm 기울기로 추정한 것이라 실제 스로틀 위치가 아니다. 영상 한 대 기준이다.
-- 지터 측정기 자체가 영상에서 더 큰 값을 내므로(상한), 목표를 1.5~2.5%로 잡았다.
-- 모든 수치는 스펙트럼 비교다. 귀로 들은 평가와 실제 도로·블루투스 지연은 확인하지 못했다.
+### 4.3 Limitations of this section
+- Load classification is estimated from the rpm slope, so it is not the actual throttle position. It is based on one video.
+- Because the jitter measurement tool itself gives larger values on the video (upper bound), the target was set at 1.5~2.5%.
+- All numbers are spectrum comparisons. By-ear evaluation and real road/Bluetooth latency were not confirmed.
 
-## 4.4 정차 중 20~30km/h 표시 — 가속도계 속도 적분 제거 (v11)
-- 증상(폰): 멈춰도 20~30 이 표시됨.
-- 재현(`tools/stop_test.js`, 합성 데이터라 실차 확인은 아님): ① 센서 융합이 GPS 끊김 시 3%/s 로만 줄어 정차 후에도 속도가 남음(약 15초), ② `speed` 가 null 이라 위치 차이로 계산할 때 위치가 ±8m 흔들리면 정차 중 최대 24km/h(1.5m/s 만 넘으면 속도로 인정했음).
-- 결정(사용자): 내비 앱과 같은 방식. **속도는 OS 의 GPS 도플러 속도(`coords.speed`)만** 쓰고 가속도계는 방향(좌우 회전)에만 쓴다. 스로틀도 GPS 속도 변화로만 계산.
-- 변경: 가속도계 적분·ZUPT 제거 / 위치 차이 계산은 최근 8초 위치 기록으로 하고 8초 이동이 정확도 오차 원(`max(6m, 1.2×정확도)`) 안이면 정지(처음엔 "마지막 인정 위치" 기준이었으나 독립 리뷰가 크리프 출발 때 속도가 톱니파가 됨을 재현해 8초 창으로 바꿈), GPS 끊김 뒤 3초 넘는 간격은 지연 보정·방향 학습에 쓰지 않음 / GPS 끊김 판정 5→3초, 끊기면 마지막 속도 10초 유지 후 15초에 걸쳐 0 / 직전 두 픽스의 속도 변화로 GPS 지연(≈0.8초) 앞당김.
-- 측정(합성): 정차 후 표시 속도는 모든 시나리오에서 30초 안에 0(위치 흔들림 시나리오는 26초에 0.4). 속도 추종 오차는 융합 RMS 0.87 → 1.19m/s(4.3km/h) 로 **약간 나빠짐**(GPS 1Hz 지연 대가). GPS 불량 구간은 0.21 → 1.09m/s.
-- 한계: ① 터널은 지도·차량 속도가 없어 "유지 후 소멸"이고, 25초보다 긴 터널은 0 이 된다. ② GPS 갱신이 정차 때 멈추는 폰이면 정차 후에도 최대 약 13초 이전 속도가 남는다(iOS 가 정차 때도 갱신을 주는지는 실기 확인 필요). ③ 모두 합성 시나리오 결과이고 실차·실제 폰으로는 확인하지 못했다.
+## 4.4 Displayed 20~30km/h while stopped — removing accelerometer speed integration (v11)
+- Symptom (phone): 20~30 is displayed even when stopped.
+- Reproduction (`tools/stop_test.js`, synthetic data so not a real-car confirmation): ① when GPS is lost the sensor fusion decays only at 3%/s, so speed remains after stopping (about 15 seconds); ② when `speed` is null and speed is computed from position differences, a position jitter of ±8m gives up to 24km/h while stopped (anything over 1.5m/s was accepted as speed).
+- Decision (user): the same method as navigation apps. **Speed uses only the OS's GPS Doppler speed (`coords.speed`)**, and the accelerometer is used only for direction (left/right turn). Throttle is also computed only from GPS speed change.
+- Changes: removed accelerometer integration and ZUPT / the position-difference calculation uses the last 8 seconds of position history, and if the 8-second movement is inside the accuracy error circle (`max(6m, 1.2×accuracy)`) it is treated as stopped (initially it was based on the "last accepted position", but an independent review reproduced that speed becomes a sawtooth when starting from a creep, so it was changed to an 8-second window); gaps longer than 3 seconds after a GPS loss are not used for latency correction or direction learning / GPS-loss detection 5→3 seconds, when lost the last speed is held for 10 seconds and then goes to 0 over 15 seconds / GPS latency (≈0.8 seconds) is advanced using the speed change between the last two fixes.
+- Measurement (synthetic): the displayed speed after stopping reaches 0 within 30 seconds in every scenario (in the position-jitter scenario 0.4 at 26 seconds). Speed tracking error is **slightly worse**, fusion RMS 0.87 → 1.19m/s (4.3km/h) (the price of GPS 1Hz delay). In the bad-GPS segment 0.21 → 1.09m/s.
+- Limitations: ① tunnels have no map or vehicle speed, so it is "hold then fade", and a tunnel longer than 25 seconds goes to 0. ② On a phone where GPS updates stop when stationary, the previous speed can remain for up to about 13 seconds after stopping (whether iOS keeps providing updates while stopped needs to be confirmed on a real device). ③ All are synthetic-scenario results and were not confirmed with a real car or a real phone.
 
-## 4.5 포르쉐 911 GT3 프로필 추가 (v12)
-- 엔진: 수평대향 6기통 4.0 자연흡기, 9000rpm. 점화 = rpm/20 Hz → **3차가 기준(0dB)**, 6·9·12차가 뼈대. 분석 도구를 `CYL=6` 으로 일반화(`analyze.py`, `resonance.py`).
-- 기준 영상: GT3-A(채널명 비공개, 실내 추정) 108~130초. `resonance.py` 로 분리한 차수 세기 S[k]: 1차 −7, 2차 −14, 3차 0, 4차 −21, 6차 −20, 9차 −28, 12차 이후 약 −30dB. 고정 공명 H(f) 는 650Hz 부근 +20dB, 2kHz 이상 급감(−16dB@3kHz). biquad 3개 근사 오차 1.5dB, 적합 잔차 RMS 6.7dB(S2000 영상보다 흔들림이 큼).
-- 앱 비교(`SCN=steps`, 3초 단계 속도): 5500~8800rpm 은 차수 대부분 ±7dB 이내. 6500~7600rpm 의 9~11차가 앱이 +8~9dB 큼, 3000~4500rpm 은 영상 프레임 2개뿐이라 **판단 불가**, 4500~5500rpm 은 영상 프레임이 없음.
-- 추정·가정(검증 안 됨): ① 기어비는 PDK 7단 기어비를 기억에 의존해 영상 최고속 구간(~8300rpm≈319km/h)에 맞춘 값이고, 영상의 변속 낙폭(5→6단 ≈1.23배)과만 일치한다. 실차 속도계와는 대조하지 못함. ② 부하별·rpm별 셸프(shLoad/shHigh/shOver)와 차수 사이 잡음 세기는 S2000 에서 측정한 값을 그대로 공유한다(GT3 를 가속/정속으로 나눠 측정하지 않음). ③ 25차 이상은 분석 범위(3.5kHz) 밖이라 외삽. ④ 귀로는 확인하지 못함.
+## 4.5 Adding the Porsche 911 GT3 profile (v12)
+- Engine: flat-six 4.0 naturally aspirated, 9000rpm. Firing = rpm/20 Hz → **the 3rd order is the reference (0dB)**, and the 6th, 9th, and 12th orders form the backbone. The analysis tools were generalized with `CYL=6` (`analyze.py`, `resonance.py`).
+- Reference video: GT3-A (estimated interior) 108~130 s. Order strengths S[k] separated with `resonance.py`: 1st −7, 2nd −14, 3rd 0, 4th −21, 6th −20, 9th −28, 12th and beyond about −30dB. The fixed resonance H(f) is +20dB near 650Hz and drops sharply above 2kHz (−16dB@3kHz). 3-biquad approximation error 1.5dB, fit residual RMS 6.7dB (more fluctuation than the S2000 video).
+- App comparison (`SCN=steps`, 3-second step speeds): at 5500~8800rpm most orders are within ±7dB. At 6500~7600rpm the app is +8~9dB higher on orders 9~11; 3000~4500rpm has only 2 video frames so **cannot be judged**; 4500~5500rpm has no video frames.
+- Estimates and assumptions (not verified): ① the gear ratios rely on memory of the PDK 7-speed ratios and were fitted to the video's top-speed segment (~8300rpm≈319km/h), matching only the video's shift drop (5th→6th ≈1.23x). They could not be checked against a real car's speedometer. ② The per-load and per-rpm shelves (shLoad/shHigh/shOver) and the strength of noise between orders share the values measured on the S2000 as-is (the GT3 was not measured split into acceleration/steady). ③ Orders 25 and above are extrapolated because they are outside the analysis range (3.5kHz). ④ Not confirmed by ear.
 
-## 4.6 변속 패턴 노멀/스포츠 (v13)
-- 노멀은 기존 오토 패턴(가볍게 ~2500rpm, 풀가속 ~5500rpm 변속). 스포츠는 업시프트 `3500+4500×스로틀`(풀가속 ~8000rpm), 다운시프트 2500rpm, 정속에도 3000rpm 이상 유지, 킥다운 4500rpm 이하·착지 7000rpm 미만. 앱은 속도로 기어를 추정할 뿐이라 실차 변속과 싱크는 맞지 않으므로 **소리 취향 옵션**이다.
-- 이유: 노멀에서는 GT3 풀가속 변속이 6444rpm 에서 끝나 실제 엔진음이 나는 7600~8800rpm 에 거의 못 들어갔다. 스포츠는 7000~8000rpm 에서 변속해 그 구간을 쓴다(렌더 확인: 변속 6931→6116 … 7989→7220).
-- 검증(합성): `SHIFT=sport ENGINE=gt3 node tools/gear_test.js index.html` 등 4조합(S2000/GT3 × 노멀/스포츠) 모두 변속 간격 제한 14회·PASS. 스포츠는 rpm 낙폭이 커서 블루투스 보상 범위가 −868~−926rpm 까지 넓어짐(범위 이탈 0). 귀로는 미확인.
+## 4.6 Shift pattern Normal/Sport (v13)
+- Normal is the existing auto pattern (shifts at ~2500rpm when light, ~5500rpm at full throttle). Sport: upshift `3500+4500×throttle` (full throttle ~8000rpm), downshift 2500rpm, holds 3000rpm or above even when steady, kickdown at 4500rpm or below, landing below 7000rpm. Because the app only estimates the gear from speed and is not in sync with real-car shifts, this is a **sound-preference option**.
+- Reason: in Normal, the GT3's full-throttle shift ended at 6444rpm and hardly entered 7600~8800rpm, where the real engine sound occurs. Sport shifts at 7000~8000rpm and uses that region (render check: shifts 6931→6116 … 7989→7220).
+- Verification (synthetic): all 4 combinations (S2000/GT3 × Normal/Sport), e.g. `SHIFT=sport ENGINE=gt3 node tools/gear_test.js index.html`, show shift-interval limit of 14 and PASS. Sport has a larger rpm drop, so the Bluetooth compensation range widens to −868~−926rpm (0 out-of-range). Not confirmed by ear.
 
-## 5. 다음 후보 (미착수)
-- VTEC 전환(~6000rpm) 음색 변화 측정: 기준 영상에서 6000rpm 전후 고차 성분 변화 (5000~6000rpm 정속 구간 영상이 더 필요).
-- 점화 불균일/펄스열 합성: 논문(Pulse-Train-Resonator) 방식.
-- (사용자 결정) 비공개 빌드에서 S2000 루프 뱅크.
+## 5. Next candidates (not started)
+- Measure the timbre change at the VTEC changeover (~6000rpm): change in high-order components around 6000rpm in the reference video (more video with a steady segment at 5000~6000rpm is needed).
+- Firing irregularity / pulse-train synthesis: the paper's (Pulse-Train-Resonator) method.
+- (User decision) S2000 loop bank in a private build.
