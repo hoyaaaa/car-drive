@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # 사용: tools/compare.sh <유튜브ID> <깨끗한 풀가속 시작초> <끝초> [synth|sample]
+# 환경변수: RAMP, DUR, SCN=startstop|steps(3초마다 일정속도로 올려 정속 rpm 비교), BINS=3500-4500,4500-5500(비교 rpm 칸), SLEW(가속 중 제외 기준)
 # 기준 영상(실내) 오디오를 받아, 앱을 Edge 헤드리스로 렌더링하고 수치로 비교한다.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd); W=$ROOT/tools/work; mkdir -p "$W"
@@ -21,5 +22,5 @@ sleep 1
   "http://127.0.0.1:$PORT/tools/render.html?mode=$MODE&dur=${DUR:-24}&vmax=200&ramp=${RAMP:-12}&scn=${SCN:-}" >/dev/null 2>&1 & EDGE_PID=$!
 for i in $(seq 1 180); do [ -f "$OUT" ] && break; sleep 1; done
 [ -f "$OUT" ] || { echo "렌더링 시간 초과(180초)" >&2; exit 1; }
-if [ -n "${SCN:-}" ]; then "$PY" "$ROOT/tools/timeline.py" "$OUT"; exit; fi
+if [ "${SCN:-}" = startstop ]; then "$PY" "$ROOT/tools/timeline.py" "$OUT"; exit; fi
 "$PY" "$ROOT/tools/analyze.py" "$W/$ID.wav" "$T0" "$T1" "$OUT" "$MODE"

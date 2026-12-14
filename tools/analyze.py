@@ -1,13 +1,14 @@
 """기준 영상(실제 차) vs 앱 렌더링 소리 비교. 사용: analyze.py REF.wav T0 T1 RENDER_DOM.html LABEL
  - 피치 궤적(rpm), 변속 rpm, 엔진 차수별 세기(dB), 차수 사이 잡음 수준을 같은 방법으로 측정해 표로 비교한다."""
-import sys, re, json, base64
+import sys, os, re, json, base64
 import numpy as np
 from scipy.io import wavfile
 from scipy.signal import stft, spectrogram
 
 ref_path, T0, T1, dom_path, label = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]), sys.argv[4], sys.argv[5]
 NMAX = 24
-BINS = [(6500, 7600), (7600, 8800)]
+BINS = [tuple(map(int, b.split('-'))) for b in os.environ.get('BINS', '6500-7600,7600-8800').split(',')]  # 비교할 rpm 칸 (환경변수 BINS=3500-4500,4500-5500 로 변경)
+SLEW = float(os.environ.get('SLEW', 250))  # 0.8초 사이 rpm 이 이만큼 넘게 변하면 그 프레임은 제외 (가속 중 소리 번짐 방지)
 
 def load_wav(p):
     sr, x = wavfile.read(p); return sr, x.astype(float) / (32768 if x.dtype == np.int16 else 1)
@@ -44,7 +45,7 @@ def orders(x, sr, tp, rp, t0, t1, lo, hi):
     for i, tt in enumerate(t):
         if not (t0 <= tt <= t1): continue
         r = np.interp(tt, tp, rp)
-        if abs(np.interp(tt + .4, tp, rp) - np.interp(tt - .4, tp, rp)) > 250 or not (lo <= r < hi): continue
+        if abs(np.interp(tt + .4, tp, rp) - np.interp(tt - .4, tp, rp)) > SLEW or not (lo <= r < hi): continue
         f1 = r / 60
         def at(fk, w): mm = (f > fk * (1 - w)) & (f < fk * (1 + w)); return A[mm, i].max() if mm.any() and fk < sr * .45 else 1e-9
         amps.append([at(k * f1, .03) for k in range(1, NMAX + 1)])
