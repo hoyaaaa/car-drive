@@ -81,6 +81,16 @@ If the cylinder count is not 4, give the analysis tools `CYL=6` (firing frequenc
 - The old rule "source audio never goes into `audio/`" no longer applies to these loops; `tools/work/` itself is still never committed.
 - `realism_ci.sh` still gates the synth (`mode=synth`); the sample mode scores lower on the fingerprint (v24 seed 11: s2000 92.7%, gt3 82.0% (gt3 removed in v29)) because the loops are real recordings, not tuned to it.
 
+## Loop post-processing pipeline (every engine, in this order)
+
+1. `pv8 mkloops tools/loops.tsv` — cuts `audio/<car>/loop*.wav` (raw RMS is equalised only, which says nothing about perceived loudness).
+2. Check each loop's FFT peak: it must sit at rpm/30 Hz (4-cyl) or rpm/20 Hz (6-cyl). Fixed-frequency whistles (not an engine order) are removed with `python3 tools/lowpass_loops.py audio/<car> loopN:cutoffHz loopM:loHz-hiHz ...`; re-check narrow peaks afterwards.
+3. `python3 tools/loudness_loops.py audio/<car> rpm0 rpm1 ...` — sets A-weighted loudness to a curve rising 1.5 dB per 1000 rpm and never raises a loop. **Mandatory for every engine**: loops with mid-range content (e.g. S2000 3080 rpm, +9 dB) otherwise sound much louder than bass-heavy neighbours although their RMS is equal. Run it after step 2 and after any re-cut (mkloops overwrites the files).
+4. `pv8 mkorders ...` last (noiseRms depends on the final levels), then check a ramp render (`g_r`-style, per-second RMS): no step above ~4 dB except at gear changes.
+5. Randomisation in `index.html` (`grainVoice`, `updateAudio`) may only lower the level (per-voice 0.9-1.0, per-grain 0.7-1.0); never let randomness exceed full scale.
+
+GT86 and Supra have not gone through step 3 yet.
+
 ## Re-synthesis tables (v26)
 
 `pv8 mkorders OUT.json rpm1 loop1.wav rpm2 loop2.wav ...` writes per-loop half-order amplitudes (`tone`), residual band RMS (`noiseRms`) and band `edges`. The loop rpm list is the `loopRpm:` line printed by `pv8 mkloops`. `index.html` `buildRes` turns the tables into 3 oscillators per loop (half-orders 1-8 / 9-24 / 25+, independent jitter) plus 14 cascaded band-pass noise bands. Modes: `resyn` (default) / `sample` / `synth`; `tools/render.html?mode=resyn|sample|synth`. Check a render with `bash`-driven `pv8 realism check` as before (the CI gate stays on `mode=synth`).
