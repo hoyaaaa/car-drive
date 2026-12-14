@@ -80,3 +80,7 @@ If the cylinder count is not 4, give the analysis tools `CYL=6` (firing frequenc
 - `pv8 mkloops tools/loops.tsv` builds the loops (see `audio/SOURCES.md` for processing). Add a source video to `REFERENCES.md` and `audio/SOURCES.md` whenever a loop is cut from it.
 - The old rule "source audio never goes into `audio/`" no longer applies to these loops; `tools/work/` itself is still never committed.
 - `realism_ci.sh` still gates the synth (`mode=synth`); the sample mode scores lower on the fingerprint (v24 seed 11: s2000 92.7%, gt3 82.0%) because the loops are real recordings, not tuned to it.
+
+## Re-synthesis tables (v26)
+
+`pv8 mkorders OUT.json rpm1 loop1.wav rpm2 loop2.wav ...` writes per-loop half-order amplitudes (`tone`), residual band RMS (`noiseRms`) and band `edges`. The loop rpm list is the `loopRpm:` line printed by `pv8 mkloops`. `index.html` `buildRes` turns the tables into 3 oscillators per loop (half-orders 1-8 / 9-24 / 25+, independent jitter) plus 14 cascaded band-pass noise bands. Modes: `resyn` (default) / `sample` / `synth`; `tools/render.html?mode=resyn|sample|synth`. Check a render with `bash`-driven `pv8 realism check` as before (the CI gate stays on `mode=synth`).

@@ -26,3 +26,7 @@ Known limits: below the lowest loop (S2000 ~1790 rpm, GT3 ~1490 rpm) the loop is
 
 - `start.wav`: "Car Ignition Key - Engine Starting Running Idle 2" by RutgerMuller (Freesound #50898), CC0 1.0. Trimmed to the first 1.9 s, faded out, normalized.
 - The previous generic loops `loop0-5.wav` ("racing car engine sound loops" by domasx2, OpenGameArt, CC0 1.0) were removed in v24.
+
+## Re-synthesis tables (v26)
+
+`audio/<car>/orders.json` is derived data, not audio: for each loop, `pv8 mkorders` measures the amplitude of every half-order (harmonics of rpm/120 Hz, up to 48) and the residual (non-harmonic) power in 14 log bands (60 Hz-10 kHz). The default sound mode ("재합성") builds the engine from these numbers with oscillators and band-passed noise; no recording is played back in that mode. The loops above are still played in the "샘플" mode.

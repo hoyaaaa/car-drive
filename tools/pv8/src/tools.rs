@@ -344,3 +344,55 @@ fn denoise(x: &[f64], sr: usize, tt: &[f64], rr: &[f64], t0: f64, g: f64, fire_o
     // floor on the divisor: at the segment edges the window overlap is incomplete (dividing by ~0 amplified noise into a spike)
     (0..len0).map(|i| out[i] / norm[i].max(0.5)).collect()
 }
+
+/// `pv8 mkorders OUT.json rpm1 loop1.wav rpm2 loop2.wav ...`: per loop, the amplitude of every half-order (harmonic n of rpm/120 Hz) and the
+/// residual (non-harmonic) power in NB log bands. The app re-synthesizes the engine from these tables instead of playing the recording.
+pub fn mkorders(a: &[String]) {
+    use rustfft::FftPlanner;
+    const NH: usize = 48; const NB: usize = 14; let (blo, bhi) = (60.0f64, 10000.0f64);
+    let nfft = 16384usize; let mut pl = FftPlanner::<f64>::new(); let fw = pl.plan_fft_forward(nfft);
+    let w: Vec<f64> = (0..nfft).map(|i| 0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / nfft as f64).cos()).collect();
+    let (mut rpms, mut tone, mut noise) = (vec![], vec![], vec![]);
+    for pr in a[1..].chunks(2) {
+        let rpm = f(&pr[0]); let (sr, x) = load_wav(&pr[1]); let n = x.len(); assert!(n >= nfft / 2 && sr >= 20000, "{}: loop too short or sample rate too low for mkorders", pr[1]);
+        let xx: Vec<f64> = (0..n * 3).map(|i| x[i % n]).collect(); // the loop is seamless: tile it
+        let ptot = x.iter().map(|v| v * v).sum::<f64>() / n as f64;
+        let mut p = vec![0.0; nfft / 2 + 1]; let mut cnt = 0.0;
+        let mut s0 = 0; while s0 + nfft <= xx.len() {
+            let mut b: Vec<Complex<f64>> = (0..nfft).map(|i| Complex::new(xx[s0 + i] * w[i], 0.0)).collect(); fw.process(&mut b);
+            for k in 0..=nfft / 2 { p[k] += b[k].norm_sqr() } cnt += 1.0; s0 += nfft / 4 }
+        let s: f64 = p.iter().sum(); for v in p.iter_mut() { *v *= ptot / s } // sum over bins = signal power
+        let (df, fb) = (sr as f64 / nfft as f64, rpm / 120.0);
+        let mut taken = vec![false; p.len()]; let mut t = vec![0.0; NH]; let mut left: Vec<(f64, f64)> = vec![];
+        for nn in 1..=NH {
+            let fc = nn as f64 * fb; if fc > 5000.0 { break }
+            let hw = (0.45 * fb).min((0.15 * fb).max(0.01 * fc).max(2.0 * df));
+            let (k0, k1) = (((fc - hw) / df).round().max(1.0) as usize, (((fc + hw) / df).round() as usize).min(nfft / 2));
+            let mut pw = 0.0; for k in k0..=k1 { if !taken[k] { pw += p[k]; taken[k] = true } }
+            // only the part rising above the local floor is tone: subtract the median density of the neighbours
+            let floor = { let mut v: Vec<f64> = (k0.saturating_sub(40)..=(k1 + 40).min(nfft / 2)).filter(|k| *k < k0 || *k > k1).map(|k| p[k]).collect(); if v.is_empty() { 0.0 } else { median(&v) } };
+            // a steady tone is a narrow peak (Hann main lobe ~1.5 bins); energy beyond that is smeared by rpm drift = noise, not a tone
+            let net = (pw - floor * (k1 - k0 + 1) as f64).max(0.0);
+            let pk = (k0..=k1).map(|k| p[k]).fold(0.0, f64::max); let tonal = net.min(1.5 * (pk - floor).max(0.0));
+            t[nn - 1] = (2.0 * tonal).sqrt(); left.push((fc, net - tonal));
+        }
+        let mut nz = vec![0.0; NB];
+        for k in 1..=nfft / 2 { let fr = k as f64 * df; if fr < blo || fr >= bhi { continue }
+            let bi = ((fr / blo).ln() / (bhi / blo).ln() * NB as f64) as usize; let tonal = {
+                let nn = (fr / fb).round(); nn >= 1.0 && nn <= NH as f64 && (fr - nn * fb).abs() <= (0.45 * fb).min((0.15 * fb).max(0.01 * nn * fb).max(2.0 * df)) };
+            nz[bi.min(NB - 1)] += if tonal { 0.0 } else { p[k] }; }
+        // tonal bins were removed from noise: refill them with the neighbouring density so band power stays right
+        let mut fill = vec![0.0; NB]; let mut tot = vec![0.0; NB]; let mut nt = vec![0.0; NB];
+        for k in 1..=nfft / 2 { let fr = k as f64 * df; if fr < blo || fr >= bhi { continue }
+            let bi = (((fr / blo).ln() / (bhi / blo).ln() * NB as f64) as usize).min(NB - 1); tot[bi] += 1.0; if !taken[k] { nt[bi] += 1.0; fill[bi] += p[k] } }
+        for b in 0..NB { nz[b] = if nt[b] > 0.0 { fill[b] / nt[b] * tot[b] } else { 0.0 } }
+        for (fc, e) in &left { if *fc >= blo && *fc < bhi { nz[(((fc / blo).ln() / (bhi / blo).ln() * NB as f64) as usize).min(NB - 1)] += e } }
+        let _ = (cnt, &nz); rpms.push(rpm); tone.push(t); noise.push(nz);
+    }
+    let r = |v: &[f64], d: usize| format!("[{}]", v.iter().map(|x| format!("{x:.d$}")).collect::<Vec<_>>().join(","));
+    let nj: Vec<String> = noise.iter().map(|v| r(&v.iter().map(|x| x.sqrt()).collect::<Vec<_>>(), 5)).collect();
+    let tj: Vec<String> = tone.iter().map(|v| r(v, 5)).collect();
+    let edges: Vec<f64> = (0..=NB).map(|i| blo * (bhi / blo).powf(i as f64 / NB as f64)).collect();
+    std::fs::write(&a[0], format!("{{\"rpm\":{},\"tone\":[{}],\"noiseRms\":[{}],\"edges\":{}}}", r(&rpms, 0), tj.join(","), nj.join(","), r(&edges, 1))).unwrap();
+    for (i, t) in tone.iter().enumerate() { let tp: f64 = t.iter().map(|v| v * v / 2.0).sum(); let np: f64 = noise[i].iter().sum(); println!("rpm {:5.0}: tone power {:.5} noise power {:.5} ({:.0}% tonal)", rpms[i], tp, np, 100.0 * tp / (tp + np)); }
+}

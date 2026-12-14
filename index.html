@@ -137,7 +137,8 @@ const PATTERNS = { // Shift patterns: normal (shifts at low rpm like an automati
 let shiftMode = 'normal', AUTO = PATTERNS.normal;
 try { const m = localStorage.getItem('shift'); if (Object.hasOwn(PATTERNS, m)) { shiftMode = m; AUTO = PATTERNS[m]; } } catch (e) {}
 const SAMPLE_GAIN = 2.2; // loops are cut at -25 dBFS (band RMS, tools/loops.tsv) -> +7 dB
-let mode = 'sample'; // 'synth' | 'sample'
+let mode = 'resyn'; // 'resyn' (rebuilt from per-loop order tables) | 'sample' (loops) | 'synth'
+const MODES = ['resyn', 'sample', 'synth'], MODE_TX = { resyn: '소리: 재합성', sample: '소리: 샘플', synth: '소리: 합성' };
 
 const $ = id => document.getElementById(id);
 // Stereo: two channels can't directly produce front/back -> imitate with band split + time delay.
@@ -165,7 +166,7 @@ function buildStereo(input, out) {
   mg.connect(out);
 }
 let rpmS = 0, lastSynthT = 0, soft = false, wob = 0, wob2 = 0, wob3 = 0, HALF_K = 1.7, startBuf = null, eng = 'off', engT = 0, engOut = null, fxBus = null; // eng: off | starting | on | stopping
-let ctx, master, filter, voices = [], started = false, synth = null, sampleMix, synthMix;
+let ctx, master, filter, voices = [], started = false, synth = null, sampleMix, synthMix, resMix, rs = null, wobR = 0, wobR2 = 0;
 let holdV = 0, gpsLead = 0, gpsSpeed = 0, gpsFixAt = 0, smoothSpeed = 0, prevSpeed = 0, accel = 0, rpm = IDLE, gear = 0, wakeLock = null;
 let prevHead = null, turnState = 0, latShow = 0, shiftG = null; // turnState: 0 straight, -1 left, 1 right
 let posHist = [], prevFix = null, fused = 0, clock = 0, lastShift = -9, rpmDot = 0, overrun = 0, btComp = false;
@@ -283,7 +284,7 @@ async function initAudio() {
   shiftG = ctx.createGain(); // dedicated to shift ignition cut (separate from the start/stop engOut)
   filter.connect(shiftG).connect(engOut).connect(master); buildStereo(master, limiter); limiter.connect(volNode).connect(limiter2).connect(ctx.destination);
   await fetch('audio/start.wav').then(r => r.ok ? r.arrayBuffer() : null).then(b => b && c.decodeAudioData(b)).then(b => { startBuf = b; }).catch(() => {}); // start-up sound (optional)
-  sampleMix = ctx.createGain(); synthMix = ctx.createGain(); sampleMix.connect(filter); synthMix.connect(filter);
+  sampleMix = ctx.createGain(); synthMix = ctx.createGain(); resMix = ctx.createGain(); sampleMix.connect(filter); synthMix.connect(filter); resMix.connect(filter);
   await loadVoices();
   initSynth();
   setMode(mode);
@@ -357,8 +358,10 @@ async function loadVoices() { // (re)build the looping sample voices for the cur
   if (loopBufs.ctx !== c) { for (const k of Object.keys(loopBufs)) delete loopBufs[k]; loopBufs.ctx = c; }
   const bufs = loopBufs[id] || await Promise.all(LOOP_RPM.map((_, i) =>
     fetch(`audio/${id}/loop${i}.wav`).then(r => { if (!r.ok) throw new Error('음원 ' + r.status); return r.arrayBuffer(); }).then(b => c.decodeAudioData(b))));
+  const tab = await fetch(`audio/${id}/orders.json`).then(r => { if (!r.ok) throw new Error('표 ' + r.status); return r.json(); });
   if (ctx !== c || gen !== voiceGen || !sampleMix) return; // closed or superseded by a newer engine switch
   loopBufs[id] = bufs;
+  dropRes(); rs = buildRes(c, tab);
   voices.forEach(v => { try { v.src.stop(); v.gain.disconnect(); } catch (e) {} }); // swap only after the new set is decoded (no silent gap while loading)
   voices = bufs.map(buf => {
     const src = c.createBufferSource(), gain = c.createGain();
@@ -367,22 +370,55 @@ async function loadVoices() { // (re)build the looping sample voices for the cur
     return { src, gain };
   });
 }
+// Re-synthesis from the recording: per loop, one oscillator carries that loop's measured half-order amplitudes (harmonics of rpm/120 Hz) and band-passed
+// noise carries the residual (non-harmonic) power per band (tools: pv8 mkorders). Neighbouring loops are blended like the sample voices, but only the
+// engine's own orders exist, so whistles/room noise/loop repetition of the recording are gone.
+const RES_BANDS = [[1, 8], [9, 24], [25, 99]], RES_JIT = [1, 1.8, 3], RES_AMP = [0.1, 0.25, 0.4];
+let wobBand = [0, 0, 0], wobAmp = [0, 0, 0];
+function dropRes() { if (rs) { try { rs.osc.forEach(o => o.stop()); rs.ns.stop(); rs.root.disconnect(); } catch (e) {} rs = null; } }
+function buildRes(c, tab) {
+  const root = c.createGain(); root.connect(resMix);
+  // each loop's harmonics are split into 3 bands (half-orders 1-8 / 9-24 / 25+), each its own oscillator, so jitter and level can wander independently per band
+  // like a real engine (one phase-locked wave = a pure, too regular tone whose high orders stay unnaturally sharp)
+  const osc = [], tg = [];
+  tab.rpm.forEach((_, i) => RES_BANDS.forEach(([a, b]) => {
+    const im = new Float32Array(tab.tone[i].length + 1); tab.tone[i].forEach((v, n) => { if (n + 1 >= a && n + 1 <= b) im[n + 1] = v; });
+    const o = c.createOscillator(); o.setPeriodicWave(c.createPeriodicWave(new Float32Array(im.length), im, { disableNormalization: true }));
+    const g = c.createGain(); g.gain.value = 0; o.connect(g).connect(root); o.start(); osc.push(o); tg.push(g);
+  }));
+  const nb = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = nb.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const ns = c.createBufferSource(); ns.buffer = nb; ns.loop = true;
+  const e = tab.edges, dens = (1 / 3) / (c.sampleRate / 2); // uniform noise: variance 1/3 spread over 0..Nyquist
+  const bg = [];
+  for (let b = 0; b < e.length - 1; b++) {
+    const f0 = Math.sqrt(e[b] * e[b + 1]), bw = e[b + 1] - e[b], g = c.createGain(), bp = [0, 1].map(() => { const q = c.createBiquadFilter(); q.type = 'bandpass'; q.frequency.value = f0; q.Q.value = f0 / bw * 1.5; return q; });
+    g.gain.value = 0; ns.connect(bp[0]).connect(bp[1]).connect(g).connect(root); // two cascaded band-passes: 12 dB/oct skirts, so the loud low bands do not leak into the quiet high bands
+    bg.push({ g, k: 1 / Math.sqrt(dens * Math.PI / 4 * bw / 1.5) }); // cascade of two identical 2nd-order band-passes passes pi/4 * (f0/Q) of noise bandwidth
+  }
+  ns.start();
+  return { root, osc, tg, ns, bg, tab };
+}
 function setEngine(id) { // switch engine: rebuild the synth graph with the new profile (old oscillators stopped)
   if (!Object.hasOwn(ENGINES, id) || id === engineId) return;
   applyEngine(id); try { localStorage.setItem('engine', id); } catch (e) {}
   if (ctx && synth) { try { synth.oN.stop(); synth.o1s.forEach(o => o.stop()); synth.o2.stop(); synth.ns.stop(); } catch (e) {} initSynth(); }
-  if (ctx) loadVoices().catch(() => { if (ctx && sampleMix) setMode('synth'); }); // loop load failed: fall back to the synth instead of staying silent
+  dropRes(); // the old engine's tables must not keep sounding (or be reused) while the new set loads
+  const g = voiceGen + 1; // loadVoices bumps voiceGen: only the latest load may trigger the fallback
+  if (ctx) loadVoices().catch(() => { if (ctx && sampleMix && g === voiceGen) setMode('synth'); }); // loop load failed: fall back to the synth instead of staying silent
   rpm = Math.min(REDLINE, Math.max(IDLE, rpm)); gear = Math.min(gear, KMH_PER_KRPM.length - 1);
   setModeLabel();
 }
 const engineIds = () => Object.keys(ENGINES);
-const setModeLabel = () => { $('mode').textContent = mode === 'synth' ? '소리: 합성' : '소리: 샘플'; };
+const setModeLabel = () => { $('mode').textContent = MODE_TX[mode]; };
+const nextMode = () => MODES[(MODES.indexOf(mode) + 1) % MODES.length];
 function setMode(m) {
   mode = m;
-  try { localStorage.setItem('mode2', m); } catch (e) {}
+  try { localStorage.setItem('mode3', m); } catch (e) {}
   const t = ctx.currentTime;
   sampleMix.gain.setTargetAtTime(m === 'sample' ? SAMPLE_GAIN : 0, t, 0.05);
   synthMix.gain.setTargetAtTime(m === 'synth' ? 0.5 : 0, t, 0.05);
+  resMix.gain.setTargetAtTime(m === 'resyn' ? SAMPLE_GAIN : 0, t, 0.05);
   setModeLabel();
 }
 
@@ -400,6 +436,13 @@ function updateAudio(rpm, throttle) {
   while (lo < LOOP_RPM.length - 2 && rpm > LOOP_RPM[lo + 1]) lo++;
   const hi = lo + 1;
   const f = Math.min(1, Math.max(0, (rpm - LOOP_RPM[lo]) / (LOOP_RPM[hi] - LOOP_RPM[lo])));
+  if (rs && rs.tab.rpm.length === LOOP_RPM.length) {
+    for (let b = 0; b < 3; b++) { wobBand[b] += (Math.random() * 2 - 1 - wobBand[b]) * 0.15; wobAmp[b] += (Math.random() * 2 - 1 - wobAmp[b]) * 0.25; } // independent per band
+    const nr = rs.tab.noiseRms;
+    rs.osc.forEach((o, k) => o.frequency.setTargetAtTime(rpm / 120 * (1 + JITTER * RES_JIT[k % 3] * wobBand[k % 3]), t, 0.03));
+    rs.tg.forEach((g, k) => { const i = (k / 3) | 0; g.gain.setTargetAtTime((i === lo ? 1 - f : i === hi ? f : 0) * (1 + RES_AMP[k % 3] * wobAmp[k % 3]), t, 0.05); }); // coherent tones: linear (not equal-power) blend
+    rs.bg.forEach((b, j) => b.g.gain.setTargetAtTime(Math.sqrt((1 - f) * nr[lo][j] ** 2 + f * nr[hi][j] ** 2) * b.k, t, 0.05));
+  }
   if (voices.length === LOOP_RPM.length) voices.forEach((v, i) => {
     let g = i === lo ? Math.cos(f * Math.PI / 2) : i === hi ? Math.sin(f * Math.PI / 2) : 0;
     v.gain.gain.setTargetAtTime(g, t, 0.05);
@@ -546,7 +589,7 @@ $('vol').oninput = setVol; setVol();
 try { soft = localStorage.getItem('soft') === '1'; } catch (e) {}
 if ($('shiftm')) { const lab = () => $('shiftm').textContent = '변속: ' + (shiftMode === 'sport' ? '스포츠' : '노멀'); lab(); $('shiftm').onclick = () => { shiftMode = shiftMode === 'sport' ? 'normal' : 'sport'; AUTO = PATTERNS[shiftMode]; lab(); try { localStorage.setItem('shift', shiftMode); } catch (e) {} }; }
 if ($('soft')) { $('soft').textContent = soft ? '음색: 부드럽게' : '음색: 선명'; $('soft').onclick = () => { soft = !soft; $('soft').textContent = soft ? '음색: 부드럽게' : '음색: 선명'; try { localStorage.setItem('soft', soft ? 1 : 0); } catch (e) {} }; }
-try { const m = localStorage.getItem('mode2'); if (m === 'synth' || m === 'sample') mode = m; } catch (e) {}
+try { const m = localStorage.getItem('mode3'); if (MODES.includes(m)) mode = m; } catch (e) {}
 setModeLabel();
 if (engineIds().length > 1) { $('engine').style.display = ''; $('engine').textContent = '엔진: ' + ENGINES[engineId].name; $('engine').onclick = () => { const ids = engineIds(); setEngine(ids[(ids.indexOf(engineId) + 1) % ids.length]); $('engine').textContent = '엔진: ' + ENGINES[engineId].name; }; }
 // Lock screen / car display / steering wheel button integration (iOS treats it as a media session while the silent <audio> is playing)
@@ -555,11 +598,11 @@ if ('mediaSession' in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({ title: '엔진 사운드', artist: 'PocketV8', artwork: [{ src: 'icon-512.png', sizes: '512x512', type: 'image/png' }] });
     navigator.mediaSession.setActionHandler('play', () => { if (started && eng === 'off') startEngine(); });
     navigator.mediaSession.setActionHandler('pause', () => { if (eng === 'on') stopEngine(); });
-    const tog = () => { if (ctx) setMode(mode === 'synth' ? 'sample' : 'synth'); };
+    const tog = () => { if (ctx) setMode(nextMode()); };
     navigator.mediaSession.setActionHandler('nexttrack', tog); navigator.mediaSession.setActionHandler('previoustrack', tog);
   } catch (e) {}
 }
-$('mode').onclick = () => { if (ctx) setMode(mode === 'synth' ? 'sample' : 'synth'); };
+$('mode').onclick = () => { if (ctx) setMode(nextMode()); };
 try { btComp = localStorage.getItem('bt') === '1'; $('bt').checked = btComp; } catch (e) {}
 $('bt').onchange = e => { btComp = e.target.checked; try { localStorage.setItem('bt', btComp ? 1 : 0); } catch (err) {} };
 $('sim').onchange = e => $('simSpeed').disabled = !e.target.checked;
@@ -581,7 +624,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && started && 'wakeLock' in navigator)
     navigator.wakeLock.request('screen').then(w => wakeLock = w).catch(() => {});
 });
-const APP_VER = 'v25'; // always bump together with VER in sw.js (running version shown on screen)
+const APP_VER = 'v26'; // always bump together with VER in sw.js (running version shown on screen)
 if ($('ver')) $('ver').textContent = '버전 ' + APP_VER;
 if ($('hver')) $('hver').textContent = APP_VER; // version on the main screen
 // Update: when a new service worker is fetched (skipWaiting+claim) the page reloads by itself, but only while the engine is off (never cuts the sound while driving);
