@@ -88,6 +88,10 @@ fn check(a: &[String]) {
             ("half-order mean diff (app-real; low = too clean)", mean(&dh), t("half_min_diff"), false),
             ("0.5th-order diff (app-real)", s05_d, t("half_min_diff"), false),
             ("order variation ratio (app/real; low = too regular)", fl, t("flux_min_ratio"), false)];
+        if std::env::var("PV8_DETAIL").is_ok() {
+            let f = |v: &[f64]| v.iter().map(|x| format!("{x:+.1}")).collect::<Vec<_>>().join(" ");
+            println!("  d.orders: {}\n  d.half:   {}\n  d.high {hi_d:+.1}  d.sub05 {s05_d:+.1}", f(&do_), f(&dh));
+        }
         println!("[{k}rpm] frames real {} / app {}", rf["frames"], ap["frames"]);
         for (name, v, th, le) in rows {
             let ok = if le { v <= th } else { v >= th };

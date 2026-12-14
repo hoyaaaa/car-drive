@@ -105,9 +105,9 @@ const ENGINES = {
     kmhPerKrpm: [7.2, 11, 15.2, 19.4, 23.2, 27.8], // estimated; upper gears match the video
     idle: 900, redline: 9000,
     fire: 2, // ignition order = cylinders / 2 (4-cyl: 2nd order)
-    halfDb: [-9.1,-21.3,-18.6,-31.8,-27.1,-27.7,-35.5,-35.1,-41.0], // half-order levels 0.5,1.5,...,8.5 (dB, relative to the dominant order, measured from real-car video at 7600~8800rpm - cars/s2000.json). Four-stroke combustion variation puts energy between integer orders too
+    halfDb: [-11.1,-19.1,-19.2,-31.6,-47.1,-33.3,-29,-33.6,-38.2], // half-order levels 0.5,1.5,...,8.5 (dB, tuned so the measured half-order strengths match the fingerprint; the wave is un-normalized and scaled by HALF_K, so the numbers are not literally relative to the dominant order; measured from real-car video at 7600~8800rpm - cars/s2000.json). Four-stroke combustion variation puts energy between integer orders too
     orderRef: 8000, // rpm at which orderDb was measured (middle of 7000~8800). At this rpm the filter response is pre-subtracted so the sound matches the original with the filter applied
-    orderDb: [-17,0,-17,-22,-24,-25,-31,-34,-38,-38,-39,-40,-35,-35,-36,-37,-39,-40,-41,-41,-42,-42,-42,-43,-44,-44,-45,-47,-47,-48,-48,-48,-47,-47,-48,-50], // analysis values at 7000~8800rpm
+    orderDb: [-13.1,0,-19.1,-28.8,-19.3,-13.4,-23.3,-28.7,-28.1,-27.6,-28.2,-29.5,-31.4,-31.4,-32.5,-33.5,-35.5,-36.5,-37.5,-37.5,-38.5,-38.5,-38.5,-39.5,-44,-44,-45,-47,-47,-48,-48,-48,-47,-47,-48,-50], // analysis values at 7000~8800rpm
     res: [['lowshelf', 106, 2.0, -1.7], ['peaking', 776, 1.99, 5.2], ['highshelf', 1801, 0.96, -7.2]], // measured separately from the reference video (S2000-A 3100~8800rpm) with pv8 resonance, then fitted to 3 biquads with pv8 fit (fit error 1.0dB)
   },
   gt3: { // Porsche 911 GT3 (992) flat-six 4.0 NA, 9000rpm. Ignition pitch = rpm/20 Hz -> 3rd order is the reference (0dB). Reference video GT3-A (cabin) 108~130s
@@ -115,9 +115,9 @@ const ENGINES = {
     kmhPerKrpm: [6.3, 10, 13.8, 17.7, 22, 27, 38.3], // estimated: PDK 7-speed ratios (3.75/2.38/1.72/1.34/1.08/0.88/0.62, from memory) fitted to the video's top-speed section (~8300rpm = 319km/h). Matches the video's shift drop (5th->6th ~1.23x); not verified against a real speedometer
     idle: 900, redline: 9000,
     fire: 3, // 6-cyl: 3rd order
-    halfDb: [-8.6,-8.3,-23.1,-23.2,-19.6,-25.4,-26.2,-32.2,-38.5], // 6500~7600rpm measured from video (only 16 frames - cars/gt3.json)
+    halfDb: [-3,-5,-25.9,-22.6,-15,-24.4,-23.6,-27,-36.1], // 6500~7600rpm measured from video (only 16 frames - cars/gt3.json)
     orderRef: 8000,
-    orderDb: [-12,-16,0,-17,-20,-16,-31,-35,-30,-36,-37,-38,-42,-43,-42,-43,-44,-45,-48,-49,-49,-51,-52,-54,-55,-55,-56,-56,-56,-56,-57,-57,-57,-57,-57,-57], // S[k] (3rd order = 0) separated with resonance.py + resonance response at 8000rpm. Orders 25+ are outside the analysis range (3.5kHz), so extrapolated
+    orderDb: [-12,-16.8,0,-45.4,-15.2,-17.8,-28.2,-34.4,-36.2,-33.5,-34,-29.5,-37.6,-38.6,-37.6,-38.6,-39.6,-40.6,-43.6,-44.6,-44.6,-46.6,-47.6,-49.6,-55,-55,-56,-56,-56,-56,-57,-57,-57,-57,-57,-57], // S[k] (3rd order = 0) separated with resonance.py + resonance response at 8000rpm. Orders 25+ are outside the analysis range (3.5kHz), so extrapolated
     res: [['lowshelf', 398, 2.0, 1.7], ['peaking', 631, 1.23, 15.0], ['highshelf', 2113, 1.26, -18.8]], // pv8 fit fit error 1.5dB (H std dev 9.8dB)
   },
 };
@@ -162,7 +162,7 @@ function buildStereo(input, out) {
   dl.connect(mg, 0, 1); hi2.connect(mg, 0, 1); // R: lows (delayed) + highs
   mg.connect(out);
 }
-let rpmS = 0, lastSynthT = 0, soft = false, wob = 0, wob2 = 0, wob3 = 0, HALF_K = 1, startBuf = null, eng = 'off', engT = 0, engOut = null, fxBus = null; // eng: off | starting | on | stopping
+let rpmS = 0, lastSynthT = 0, soft = false, wob = 0, wob2 = 0, wob3 = 0, HALF_K = 1.7, startBuf = null, eng = 'off', engT = 0, engOut = null, fxBus = null; // eng: off | starting | on | stopping
 let ctx, master, filter, voices = [], started = false, synth = null, sampleMix, synthMix;
 let holdV = 0, gpsLead = 0, gpsSpeed = 0, gpsFixAt = 0, smoothSpeed = 0, prevSpeed = 0, accel = 0, rpm = IDLE, gear = 0, wakeLock = null;
 let prevHead = null, turnState = 0, latShow = 0, shiftG = null; // turnState: 0 straight, -1 left, 1 right
@@ -321,12 +321,12 @@ function initSynth() {
   const o1s = BANDS.map(([a, b]) => { const im = new Float32Array(imag.length); for (let k = a; k < Math.min(b, imag.length); k++) im[k] = imag[k] / pk;
     const o = ctx.createOscillator(); o.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(im.length), im, { disableNormalization: true })); return o; });
   const o1 = o1s[0], gB = o1s.map(() => ctx.createGain());
-  // half orders (0.5, 1.5, ... 8.5): oscillators with only the odd harmonics of the rpm/120 Hz fundamental. A real car has energy between integer orders too, from cycle-to-cycle variation of four-stroke combustion - without it the sound is too regular, like a 'laser' (tools/RESEARCH_SOUND.md)
+  // half orders (0.5, 1.5, ... 8.5; wave left un-normalized so each halfDb item sets its own level independently): oscillators with only the odd harmonics of the rpm/120 Hz fundamental. A real car has energy between integer orders too, from cycle-to-cycle variation of four-stroke combustion - without it the sound is too regular, like a 'laser' (tools/RESEARCH_SOUND.md)
   const imagH = new Float32Array(2 * HALF_DB.length + 1), fh = Float32Array.from(HALF_DB, (_, k) => (k + .5) * ORDER_REF_RPM / 60);
   const respH = new Float32Array(fh.length).fill(1), mH = new Float32Array(fh.length), pH = new Float32Array(fh.length);
   resNodes.forEach(n => { n.getFrequencyResponse(fh, mH, pH); mH.forEach((m, i) => respH[i] *= m); });
   HALF_DB.forEach((db, k) => imagH[2 * k + 1] = Math.pow(10, db / 20) / respH[k]);
-  const o2 = ctx.createOscillator(); o2.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(imagH.length), imagH));
+  const o2 = ctx.createOscillator(); o2.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(imagH.length), imagH, { disableNormalization: true }));
   const g2 = ctx.createGain();
   const g1 = ctx.createGain(), gn = ctx.createGain();
   o1s.forEach((o, i) => o.connect(gB[i]).connect(g1));
@@ -570,7 +570,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && started && 'wakeLock' in navigator)
     navigator.wakeLock.request('screen').then(w => wakeLock = w).catch(() => {});
 });
-const APP_VER = 'v20'; // always bump together with VER in sw.js (running version shown on screen)
+const APP_VER = 'v21'; // always bump together with VER in sw.js (running version shown on screen)
 if ($('ver')) $('ver').textContent = '버전 ' + APP_VER;
 if ($('hver')) $('hver').textContent = APP_VER; // version on the main screen
 // Update: when a new service worker is fetched (skipWaiting+claim) the page reloads by itself, but only while the engine is off (never cuts the sound while driving);
