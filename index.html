@@ -60,7 +60,7 @@ const $ = id => document.getElementById(id);
 let soft = false, wob = 0, startBuf = null, eng = 'off', engT = 0, engOut = null, fxBus = null; // eng: off | starting | on | stopping
 let ctx, master, filter, voices = [], started = false, synth = null, sampleMix, synthMix;
 let gpsSpeed = 0, gpsFixAt = 0, smoothSpeed = 0, prevSpeed = 0, accel = 0, rpm = IDLE, gear = 0, wakeLock = null;
-let prevHead = null, turnState = 0, latShow = 0, popBuf = null, shiftG = null; // turnState: 0 직진, -1 좌, 1 우
+let prevHead = null, turnState = 0, latShow = 0, shiftG = null; // turnState: 0 직진, -1 좌, 1 우
 let lastPos = null, prevFix = null, fused = 0, clock = 0, lastShift = -9, rpmDot = 0, overrun = 0, btComp = false;
 
 // ---- 가속도계 (GPS가 속도 기준, 가속도계는 1Hz 사이를 메우는 보조) ----
@@ -239,19 +239,11 @@ function setMode(m) {
   $('mode').textContent = m === 'synth' ? '소리: 합성(S2000)' : '소리: 샘플(레이싱카)';
 }
 
-// 변속 효과: 업시프트 순간 점화 컷(소리가 잠깐 푹 꺼짐) + 풀가속이면 백파이어 팝. 다운시프트는 작은 팝만
+// 변속 효과: 얕은 토크 저하만 (기준 영상 실측 변속 음량 하락 평균 -1dB. 점화 컷·팝 없음, tools/RESEARCH.md §4)
 function shiftFx() { // 오토: 점화 컷·팝 없이 부드러운 토크 저하만
   const t = ctx.currentTime;
   shiftG.gain.cancelScheduledValues(t); shiftG.gain.setValueAtTime(shiftG.gain.value, t);
   shiftG.gain.linearRampToValueAtTime(0.85, t + 0.025); shiftG.gain.linearRampToValueAtTime(1, t + 0.16);
-}
-function pop(level) {
-  if (!ctx || eng !== 'on') return;
-  if (!popBuf) { popBuf = ctx.createBuffer(1, ctx.sampleRate * 0.2, ctx.sampleRate); const d = popBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
-  const t = ctx.currentTime, s = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
-  s.buffer = popBuf; bp.type = 'bandpass'; bp.frequency.value = 250 + Math.random() * 500; bp.Q.value = 0.8;
-  g.gain.setValueAtTime(level, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.06 + Math.random() * 0.06);
-  s.connect(bp).connect(g).connect(fxBus); s.start(t); s.stop(t + 0.2);
 }
 
 // RPM에 가까운 두 루프를 크로스페이드하고, 각 루프는 playbackRate로 피치 보정
@@ -337,7 +329,6 @@ function step(dt) {
     else if (throttle > 0.7 && rpmWanted < AUTO.kickMax && gear > 0 && kmh / KMH_PER_KRPM[gear - 1] * 1000 < 5200) gear--; // 킥다운
     if (gear !== g0) { lastShift = clock; if (eng === 'on' && ctx) shiftFx(); }
   }
-  if (eng === 'on' && ctx && overrun > 0.5 && rpm > 4500 && Math.random() < dt * overrun * 3) pop(0.25 + Math.random() * 0.3); // 감속 시 배기 팝
   rpmWanted = Math.min(REDLINE, Math.max(IDLE, kmh / KMH_PER_KRPM[gear] * 1000) + throttle * 400);
   if (eng === 'starting') { // 크랭킹(엔진 무음) → 점화 → 순간 회전 → 공회전 안착
     engT += dt;
@@ -435,7 +426,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && started && 'wakeLock' in navigator)
     navigator.wakeLock.request('screen').then(w => wakeLock = w).catch(() => {});
 });
-const APP_VER = 'v7'; // sw.js 의 VER 과 항상 같이 올릴 것 (화면에 표시되는 실행 중 버전)
+const APP_VER = 'v8'; // sw.js 의 VER 과 항상 같이 올릴 것 (화면에 표시되는 실행 중 버전)
 if ($('ver')) $('ver').textContent = '버전 ' + APP_VER;
 // 업데이트: 새 서비스워커가 받아지면(skipWaiting+claim) 버튼이 "새 버전 적용"으로 바뀌고, 누르면 다시 불러온다 (주행 중 소리가 끊기지 않게 자동 새로고침은 하지 않음)
 if ('serviceWorker' in navigator && $('upd')) {
