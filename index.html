@@ -3,50 +3,89 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
-<title>Pocket V8</title>
+<title>PocketV8</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<meta name="theme-color" content="#111111">
+<meta name="theme-color" content="#0b0d10">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black">
-<meta name="apple-mobile-web-app-title" content="Drive Sound">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="PocketV8">
 <style>
-  body{margin:0;background:#111;color:#eee;font-family:system-ui,sans-serif;text-align:center;padding:24px 16px}
-  #speed{font-size:96px;font-weight:700;line-height:1}
-  .u{font-size:20px;color:#888}
-  .row{display:flex;justify-content:center;gap:32px;margin:16px 0}
-  .row b{display:block;font-size:32px}
-  .row span{color:#888;font-size:13px}
-  #bar{height:14px;background:#333;border-radius:7px;overflow:hidden;margin:8px auto;max-width:420px}
-  #bar i{display:block;height:100%;width:0;background:#e44}
-  button{font-size:22px;padding:16px 40px;border:0;border-radius:12px;background:#e44;color:#fff;margin:16px}
-  label{display:block;margin:12px;color:#aaa}
-  input[type=range]{width:80%;max-width:420px}
-  #st,#ms{color:#888;font-size:13px;min-height:1.5em}
+  :root{--bg:#0b0d10;--card:#151a20;--line:#232b34;--tx:#eef2f6;--mut:#7d8896;--red:#ff4d4d;--acc:#35d07f}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{margin:0;background:radial-gradient(120% 70% at 50% 0,#151b23 0,var(--bg) 60%);color:var(--tx);font-family:-apple-system,system-ui,"Apple SD Gothic Neo",sans-serif;text-align:center;
+    padding:max(14px,env(safe-area-inset-top)) 18px max(18px,env(safe-area-inset-bottom));display:flex;flex-direction:column;max-width:520px;margin:0 auto;user-select:none;-webkit-user-select:none}
+  header{display:flex;justify-content:space-between;align-items:center;font-size:15px;font-weight:700;letter-spacing:.5px}
+  header i{font-style:normal;color:var(--red)}
+  #gpsdot{font-size:12px;color:var(--mut);font-weight:400;letter-spacing:0}
+  main{flex:1;display:flex;flex-direction:column;justify-content:center;gap:14px;min-height:0}
+  #speed{font-size:clamp(96px,30vw,150px);font-weight:800;line-height:.95;font-variant-numeric:tabular-nums;letter-spacing:-3px}
+  .u{display:block;font-size:15px;color:var(--mut);letter-spacing:3px;margin-top:2px}
+  .gauge{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px}
+  .gstat{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:10px;text-align:left}
+  .gstat b{font-size:34px;font-variant-numeric:tabular-nums;font-weight:700;line-height:1}
+  .gstat span{font-size:11px;color:var(--mut);letter-spacing:1.5px;display:block;margin-top:3px}
+  #gear{display:inline-block;min-width:1.2em;text-align:center}
+  #bar{position:relative;height:12px;background:#252d37;border-radius:6px;overflow:hidden}
+  #bar::after{content:"";position:absolute;right:0;top:0;bottom:0;width:8%;background:rgba(255,77,77,.28)}
+  #bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#35d07f,#f5c542 65%,var(--red));border-radius:6px}
+  #turn{display:flex;align-items:center;justify-content:center;gap:10px;min-height:46px;color:#aab4c0}
+  #turnIc{font-size:34px;line-height:1}
+  #turnTx{font-size:15px}
+  #turnG{font-size:12px;color:var(--mut)}
+  #start{width:100%;font-size:21px;font-weight:700;padding:19px;border:0;border-radius:16px;background:var(--red);color:#fff;letter-spacing:1px;box-shadow:0 6px 22px rgba(255,77,77,.28)}
+  #start:active{transform:scale(.98)}
+  #start.on{background:#2a323c;box-shadow:none;color:#dfe5ec}
+  #start:disabled{opacity:.6}
+  .vol{display:flex;align-items:center;gap:10px;color:var(--mut);font-size:14px}
+  .vol input{flex:1}
+  #volv{min-width:3.2em;text-align:right;color:var(--tx);font-variant-numeric:tabular-nums}
+  input[type=range]{-webkit-appearance:none;appearance:none;height:6px;border-radius:3px;background:#2b343f;outline:none}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.5)}
+  input[type=range]:disabled{opacity:.4}
+  #st,#ms{color:var(--mut);font-size:12px;min-height:1.4em}
+  details{margin-top:10px;text-align:left}
+  summary{list-style:none;cursor:pointer;color:var(--mut);font-size:14px;padding:10px 4px;text-align:center}
+  summary::-webkit-details-marker{display:none}
+  .opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px}
+  .opts button,#upd{font-size:14px;padding:13px 8px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--tx);line-height:1.25}
+  .opts button:active,#upd:active{background:#1d252e}
+  #mode,#engine{grid-column:1/-1}
+  label{display:flex;align-items:center;gap:10px;margin:12px 4px 0;color:#aab4c0;font-size:14px}
+  label input{width:20px;height:20px;accent-color:var(--red);flex:none}
+  .foot{display:flex;align-items:center;justify-content:space-between;margin-top:14px;font-size:12px;color:var(--mut)}
+  #upd{padding:8px 14px;font-size:13px}
 </style>
 </head>
 <body>
-  <div><span id="speed">0</span> <span class="u">km/h</span></div>
-  <div class="row">
-    <div><b id="rpm">0</b><span>RPM</span></div>
-    <div><b id="gear">1</b><span>기어</span></div>
-  </div>
-  <div id="bar"><i id="fill"></i></div>
-  <div id="turn" style="margin:12px 0"><b id="turnIc" style="font-size:44px;display:block;line-height:1.1">⏹</b><span id="turnTx" style="color:#aaa;font-size:15px">정차</span> <span id="turnG" style="color:#666;font-size:12px"></span></div>
-  <button id="start">시동 걸기</button>
-  <div style="margin:8px 0">🔊 볼륨 <input type="range" id="vol" min="0" max="150" value="100" style="width:60%;vertical-align:middle"> <span id="volv">100%</span></div>
-  <button id="shiftm" style="background:#456;font-size:16px;padding:10px 20px">변속: 노멀</button>
-  <button id="stereo" style="background:#456;font-size:16px;padding:10px 20px">스테레오: 켬</button>
-  <button id="soft" style="background:#456;font-size:16px;padding:10px 20px">음색: 선명</button>
-  <button id="engine" style="display:none;background:#456;font-size:16px;padding:10px 20px"></button>
-  <button id="mode" style="background:#456;font-size:16px;padding:10px 20px">소리: 합성(S2000 직렬4기통)</button>
-  <label><input type="checkbox" id="bt"> 블루투스 지연 보상 (소리가 늦게 들릴 때)</label>
-  <label><input type="checkbox" id="sim"> 시뮬레이터 (GPS 대신 슬라이더)</label>
-  <div id="ver" style="font-size:12px;color:#888"></div>
-  <button id="upd" style="background:#333;font-size:14px;padding:8px 16px">업데이트 확인</button>
-  <input type="range" id="simSpeed" min="0" max="180" value="0" disabled>
-  <div id="st"></div>
-  <div id="ms"></div>
+  <header><span>POCKET<i>V8</i></span><span id="gpsdot"></span></header>
+  <main>
+    <div><span id="speed">0</span><span class="u">KM/H</span></div>
+    <div class="gauge">
+      <div class="gstat"><div><b id="rpm">0</b><span>RPM</span></div><div style="text-align:right"><b id="gear">1</b><span>GEAR</span></div></div>
+      <div id="bar"><i id="fill"></i></div>
+    </div>
+    <div id="turn"><b id="turnIc">⏹</b><span id="turnTx">정차</span><span id="turnG"></span></div>
+    <button id="start">시동 걸기</button>
+    <div class="vol"><span>🔊</span><input type="range" id="vol" min="0" max="150" value="100"><span id="volv">100%</span></div>
+    <div id="st"></div>
+    <details>
+      <summary>⚙︎ 설정</summary>
+      <div class="opts">
+        <button id="engine" style="display:none"></button>
+        <button id="shiftm">변속: 노멀</button>
+        <button id="stereo">스테레오: 켬</button>
+        <button id="soft">음색: 선명</button>
+        <button id="mode">소리: 합성</button>
+      </div>
+      <label><input type="checkbox" id="bt"> 블루투스 지연 보상 (소리가 늦게 들릴 때)</label>
+      <label><input type="checkbox" id="sim"> 시뮬레이터 (GPS 대신 슬라이더)</label>
+      <input type="range" id="simSpeed" min="0" max="180" value="0" disabled style="width:100%;margin-top:12px">
+      <div id="ms" style="margin-top:8px"></div>
+      <div class="foot"><span id="ver"></span><button id="upd">업데이트 확인</button></div>
+    </details>
+  </main>
 
 <script>
 // ---- 설정 ----
@@ -285,7 +324,7 @@ function setEngine(id) { // 엔진 바꾸기: 합성 그래프를 새 프로필�
   setModeLabel();
 }
 const engineIds = () => Object.keys(ENGINES);
-const setModeLabel = () => { $('mode').textContent = mode === 'synth' ? '소리: 합성(' + ENGINES[engineId].name + ')' : '소리: 샘플(CC0 루프)'; };
+const setModeLabel = () => { $('mode').textContent = mode === 'synth' ? '소리: 합성' : '소리: 샘플'; };
 function setMode(m) {
   mode = m;
   try { localStorage.setItem('mode', m); } catch (e) {}
@@ -345,7 +384,7 @@ function step(dt) {
   // 정차: GPS 가 0.5m/s 미만이거나 끊기면(5초) 0 으로 빠르게 수렴, 그 외엔 1Hz GPS 를 부드럽게 보간
   fused = smoothSpeed;
   smoothSpeed += (target - smoothSpeed) * Math.min(1, dt * (target < 0.5 ? 4 : 2));
-  if (started) { const lb = { off: '시동 걸기', starting: '시동 중…', on: '시동 끄기', stopping: '정지 중…' }[eng]; if ($('start').textContent !== lb) $('start').textContent = lb; }
+  if (started) { const lb = { off: '시동 걸기', starting: '시동 중…', on: '시동 끄기', stopping: '정지 중…' }[eng]; if ($('start').textContent !== lb) $('start').textContent = lb; $('start').classList.toggle('on', eng === 'on' || eng === 'starting'); }
   const kmh = Math.max(0, smoothSpeed * 3.6);
   accel += (((kmh - prevSpeed) / Math.max(dt, 0.001)) - accel) * Math.min(1, dt * 3); // km/h/s
   prevSpeed = kmh;
@@ -434,7 +473,7 @@ function startGPS() {
     } else M.gpsLat = 0; // 방위 없음·간격 김·저속이면 마지막 회전값이 남지 않게 0
     prevHead = Number.isFinite(c.heading) ? { h: c.heading, t: p.timestamp } : null;
     prevFix = { v: gpsSpeed, t: p.timestamp };
-    $('st').textContent = `GPS 정확도 ±${Math.round(c.accuracy ?? 0)}m`;
+    $('st').textContent = `GPS 정확도 ±${Math.round(c.accuracy ?? 0)}m`; if ($('gpsdot')) $('gpsdot').textContent = `● GPS ±${Math.round(c.accuracy ?? 0)}m`;
   }, e => { $('st').textContent = 'GPS 오류: ' + e.message; },
   { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
 }
@@ -452,7 +491,7 @@ if (engineIds().length > 1) { $('engine').style.display = ''; $('engine').textCo
 // 잠금화면·차량 화면·핸들 버튼 연동 (무음 <audio> 가 재생 중일 때 iOS 가 미디어 세션으로 인식)
 if ('mediaSession' in navigator) {
   try {
-    navigator.mediaSession.metadata = new MediaMetadata({ title: '엔진 사운드', artist: 'Pocket V8', artwork: [{ src: 'icon-512.png', sizes: '512x512', type: 'image/png' }] });
+    navigator.mediaSession.metadata = new MediaMetadata({ title: '엔진 사운드', artist: 'PocketV8', artwork: [{ src: 'icon-512.png', sizes: '512x512', type: 'image/png' }] });
     navigator.mediaSession.setActionHandler('play', () => { if (started && eng === 'off') startEngine(); });
     navigator.mediaSession.setActionHandler('pause', () => { if (eng === 'on') stopEngine(); });
     const tog = () => { if (ctx) setMode(mode === 'synth' ? 'sample' : 'synth'); };
@@ -481,7 +520,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && started && 'wakeLock' in navigator)
     navigator.wakeLock.request('screen').then(w => wakeLock = w).catch(() => {});
 });
-const APP_VER = 'v14'; // sw.js 의 VER 과 항상 같이 올릴 것 (화면에 표시되는 실행 중 버전)
+const APP_VER = 'v15'; // sw.js 의 VER 과 항상 같이 올릴 것 (화면에 표시되는 실행 중 버전)
 if ($('ver')) $('ver').textContent = '버전 ' + APP_VER;
 // 업데이트: 새 서비스워커가 받아지면(skipWaiting+claim) 버튼이 "새 버전 적용"으로 바뀌고, 누르면 다시 불러온다 (주행 중 소리가 끊기지 않게 자동 새로고침은 하지 않음)
 if ('serviceWorker' in navigator && $('upd')) {

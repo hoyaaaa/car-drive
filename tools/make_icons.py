@@ -1,4 +1,4 @@
-"""PWA 아이콘 생성 (numpy만 사용): python3 tools/make_icons.py — 타코미터 모양. 결과는 프로젝트 루트의 PNG 4개."""
+"""PWA 아이콘 생성 (numpy만 사용): python3 tools/make_icons.py — 타코미터 + V8 글자. 결과는 프로젝트 루트의 PNG 4개."""
 import numpy as np, zlib, struct, os
 def png(path, a):
     h, w, _ = a.shape; raw = b''.join(b'\x00' + a[y].tobytes() for y in range(h))
@@ -18,10 +18,14 @@ def icon(n, safe):
         a = np.radians(135 + 270 * i / 8); u = dx * np.cos(a) + dy * np.sin(a); v = np.abs(-dx * np.sin(a) + dy * np.cos(a))
         m = (u > R * 0.58) & (u < R * 0.70) & (v < N * 0.008 * (1.6 if i % 2 == 0 else 1))
         img[m] = (238, 68, 68) if i >= 7 else (150, 150, 150)
-    # 바늘(꼬리 포함) + 허브
-    th = np.radians(135 + 0.66 * 270); u = dx * np.cos(th) + dy * np.sin(th); v = np.abs(-dx * np.sin(th) + dy * np.cos(th))
-    img[(v < N * 0.014 * np.clip(1 - u / (R * 0.95), 0.25, 1)) & (u > -R * 0.16) & (u < R * 0.86)] = (238, 68, 68)
-    img[r < N * 0.055] = (235, 235, 235); img[r < N * 0.022] = (30, 30, 30)
+    # 중앙 "V8" 글자 (기하 도형: V = 사선 막대 2개, 8 = 링 2개). 좌표는 R 단위
+    X, Y = dx / R + 0.03, (dy - R * 0.0) / R
+    def seg(x0, y0, x1, y1, w):
+        vx, vy = x1 - x0, y1 - y0; t = np.clip(((X - x0) * vx + (Y - y0) * vy) / (vx * vx + vy * vy), 0, 1)
+        return np.hypot(X - (x0 + t * vx), Y - (y0 + t * vy)) < w
+    def ring(cx, cy, rr, w): return np.abs(np.hypot(X - cx, Y - cy) - rr) < w
+    g = seg(-0.36, -0.17, -0.20, 0.20, 0.034) | seg(-0.04, -0.17, -0.20, 0.20, 0.034) | ring(0.19, -0.075, 0.075, 0.031) | ring(0.19, 0.095, 0.095, 0.031)
+    img[g] = (245, 245, 245)
     return img.reshape(n, ss, n, ss, 3).mean((1, 3)).astype(np.uint8)
 d = os.path.join(os.path.dirname(__file__), '..')
 png(f'{d}/icon-192.png', icon(192, 0.92)); png(f'{d}/icon-512.png', icon(512, 0.92))

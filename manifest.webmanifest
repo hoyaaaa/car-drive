@@ -1,13 +1,13 @@
 {
-  "name": "Pocket V8",
-  "short_name": "Pocket V8",
-  "description": "GPS와 가속도 센서로 속도에 맞춰 엔진음을 재생",
+  "name": "PocketV8",
+  "short_name": "PocketV8",
+  "description": "GPS 속도에 맞춰 차 안에서 듣는 엔진음을 재생하는 앱",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#111111",
-  "theme_color": "#111111",
+  "background_color": "#0b0d10",
+  "theme_color": "#0b0d10",
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
