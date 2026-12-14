@@ -21,6 +21,7 @@ jobs:
         run: |
           node gear_test.js ../index.html
           ENGINE=gt86 node gear_test.js ../index.html
+          ENGINE=supra node gear_test.js ../index.html
           node stop_test.js ../index.html
           node sensor_track_test.js ../index.html
       - name: No source audio / links committed
