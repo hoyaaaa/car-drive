@@ -19,7 +19,7 @@ trap 'kill $SRV $EDGE_PID 2>/dev/null || true' EXIT
 sleep 1
 # 헤드리스 Edge가 페이지를 실행하고, 페이지가 렌더 결과를 POST /result 로 보낸다 (이 스크립트가 띄운 Edge만 종료)
 "$EDGE" --headless=new --disable-gpu --user-data-dir="$W/edge-profile" \
-  "http://127.0.0.1:$PORT/tools/render.html?mode=$MODE&dur=${DUR:-24}&vmax=200&ramp=${RAMP:-12}&scn=${SCN:-}&engine=${ENGINE:-s2000}&shift=${SHIFT:-normal}" >/dev/null 2>&1 & EDGE_PID=$!
+  "http://127.0.0.1:$PORT/tools/render.html?mode=$MODE&dur=${DUR:-24}&vmax=200&ramp=${RAMP:-12}&scn=${SCN:-}&engine=${ENGINE:-s2000}&shift=${SHIFT:-normal}&ch=${CH:-0}" >/dev/null 2>&1 & EDGE_PID=$!
 for i in $(seq 1 180); do [ -f "$OUT" ] && break; sleep 1; done
 [ -f "$OUT" ] || { echo "렌더링 시간 초과(180초)" >&2; exit 1; }
 if [ "${SCN:-}" = startstop ]; then "$PY" "$ROOT/tools/timeline.py" "$OUT"; exit; fi

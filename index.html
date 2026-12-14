@@ -36,6 +36,7 @@
   <button id="start">시동 걸기</button>
   <div style="margin:8px 0">🔊 볼륨 <input type="range" id="vol" min="0" max="150" value="100" style="width:60%;vertical-align:middle"> <span id="volv">100%</span></div>
   <button id="shiftm" style="background:#456;font-size:16px;padding:10px 20px">변속: 노멀</button>
+  <button id="stereo" style="background:#456;font-size:16px;padding:10px 20px">스테레오: 켬</button>
   <button id="soft" style="background:#456;font-size:16px;padding:10px 20px">음색: 선명</button>
   <button id="engine" style="display:none;background:#456;font-size:16px;padding:10px 20px"></button>
   <button id="mode" style="background:#456;font-size:16px;padding:10px 20px">소리: 합성(S2000 직렬4기통)</button>
@@ -89,6 +90,24 @@ try { const m = localStorage.getItem('shift'); if (Object.hasOwn(PATTERNS, m)) {
 let mode = 'synth'; // 'synth' | 'sample'
 
 const $ = id => document.getElementById(id);
+// 스테레오: 좌우 2채널로는 앞/뒤를 직접 못 만든다 → 대역+시간차로 흉내.
+// 고역(>350Hz, 엔진룸=앞)은 L=R 중앙, 저역(<350Hz, 배기·바닥=뒤)은 R쪽에만 0.6ms 늦춰 왼쪽으로 쏠리게(ITD).
+// L 채널 = 원래 모노와 같은 소리(합이 평탄한 LR 크로스오버) → 분석 도구(ch0)와 폰 모노 스피커에서도 음색 유지.
+let stereoOn = true, stDry, stWet;
+try { stereoOn = localStorage.getItem('stereo') !== 'off'; } catch (e) {}
+function buildStereo(input, out) {
+  const bq = (type, f) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = 0.7071; return n; };
+  stDry = ctx.createGain(); stWet = ctx.createGain();
+  stDry.gain.value = stereoOn ? 0 : 1; stWet.gain.value = stereoOn ? 1 : 0;
+  input.connect(stDry); stDry.connect(out); // 모노(끔): 기존 경로 그대로
+  const lo = bq('lowpass', 350), lo2 = bq('lowpass', 350), hi = bq('highpass', 350), hi2 = bq('highpass', 350); // LR4
+  input.connect(stWet); stWet.connect(lo).connect(lo2); stWet.connect(hi).connect(hi2);
+  const dl = ctx.createDelay(0.01); dl.delayTime.value = 0.0006; lo2.connect(dl);
+  const mg = ctx.createChannelMerger(2);
+  lo2.connect(mg, 0, 0); hi2.connect(mg, 0, 0); // L: 저역+고역 (= 모노)
+  dl.connect(mg, 0, 1); hi2.connect(mg, 0, 1); // R: 저역(지연)+고역
+  mg.connect(out);
+}
 let soft = false, wob = 0, startBuf = null, eng = 'off', engT = 0, engOut = null, fxBus = null; // eng: off | starting | on | stopping
 let ctx, master, filter, voices = [], started = false, synth = null, sampleMix, synthMix;
 let holdV = 0, gpsLead = 0, gpsSpeed = 0, gpsFixAt = 0, smoothSpeed = 0, prevSpeed = 0, accel = 0, rpm = IDLE, gear = 0, wakeLock = null;
@@ -206,7 +225,7 @@ async function initAudio() {
   engOut = ctx.createGain(); fxBus = ctx.createGain(); // engOut: 엔진음 on/off, fxBus: 시동 효과음(엔진과 별개)
   fxBus.connect(limiter);
   shiftG = ctx.createGain(); // 변속 점화 컷 전용 (시동/정지용 engOut 과 분리)
-  filter.connect(shiftG).connect(engOut).connect(master).connect(limiter).connect(volNode).connect(limiter2).connect(ctx.destination);
+  filter.connect(shiftG).connect(engOut).connect(master); buildStereo(master, limiter); limiter.connect(volNode).connect(limiter2).connect(ctx.destination);
   await fetch('audio/start.wav').then(r => r.ok ? r.arrayBuffer() : null).then(b => b && c.decodeAudioData(b)).then(b => { startBuf = b; }).catch(() => {}); // 시동음(선택)
   const bufs = await Promise.all([...Array(LOOPS)].map((_, i) =>
     fetch(`audio/loop${i}.wav`).then(r => { if (!r.ok) throw new Error('음원 ' + r.status); return r.arrayBuffer(); }).then(b => ctx.decodeAudioData(b))));
@@ -424,6 +443,7 @@ function startGPS() {
 try { const v = localStorage.getItem('vol'); if (v !== null) $('vol').value = v; } catch (e) {}
 $('vol').oninput = setVol; setVol();
 try { soft = localStorage.getItem('soft') === '1'; } catch (e) {}
+if ($('stereo')) { const lab = () => $('stereo').textContent = '스테레오: ' + (stereoOn ? '켬' : '끔'); lab(); $('stereo').onclick = () => { stereoOn = !stereoOn; lab(); try { localStorage.setItem('stereo', stereoOn ? 'on' : 'off'); } catch (e) {} if (ctx && stDry) { const t = ctx.currentTime; stDry.gain.setTargetAtTime(stereoOn ? 0 : 1, t, 0.05); stWet.gain.setTargetAtTime(stereoOn ? 1 : 0, t, 0.05); } }; }
 if ($('shiftm')) { const lab = () => $('shiftm').textContent = '변속: ' + (shiftMode === 'sport' ? '스포츠' : '노멀'); lab(); $('shiftm').onclick = () => { shiftMode = shiftMode === 'sport' ? 'normal' : 'sport'; AUTO = PATTERNS[shiftMode]; lab(); try { localStorage.setItem('shift', shiftMode); } catch (e) {} }; }
 if ($('soft')) { $('soft').textContent = soft ? '음색: 부드럽게' : '음색: 선명'; $('soft').onclick = () => { soft = !soft; $('soft').textContent = soft ? '음색: 부드럽게' : '음색: 선명'; try { localStorage.setItem('soft', soft ? 1 : 0); } catch (e) {} }; }
 try { const m = localStorage.getItem('mode'); if (m === 'synth' || m === 'sample') mode = m; } catch (e) {}
@@ -461,7 +481,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && started && 'wakeLock' in navigator)
     navigator.wakeLock.request('screen').then(w => wakeLock = w).catch(() => {});
 });
-const APP_VER = 'v13'; // sw.js 의 VER 과 항상 같이 올릴 것 (화면에 표시되는 실행 중 버전)
+const APP_VER = 'v14'; // sw.js 의 VER 과 항상 같이 올릴 것 (화면에 표시되는 실행 중 버전)
 if ($('ver')) $('ver').textContent = '버전 ' + APP_VER;
 // 업데이트: 새 서비스워커가 받아지면(skipWaiting+claim) 버튼이 "새 버전 적용"으로 바뀌고, 누르면 다시 불러온다 (주행 중 소리가 끊기지 않게 자동 새로고침은 하지 않음)
 if ('serviceWorker' in navigator && $('upd')) {
