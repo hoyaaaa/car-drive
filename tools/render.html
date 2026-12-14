@@ -11,10 +11,10 @@ const P = m => { document.getElementById('out').textContent = 'PENDING ' + m; };
   try {
     P('start');
     const q = new URLSearchParams(location.search);
-    const mode = q.get('mode') || 'synth', dur = +q.get('dur') || 24, vmax = +q.get('vmax') || 200, ramp = +q.get('ramp') || 12, rate = 22050;
+    const mode = q.get('mode') || 'sample', dur = +q.get('dur') || 24, vmax = +q.get('vmax') || 200, ramp = +q.get('ramp') || 12, rate = 22050;
     const html = await (await fetch('../index.html')).text();
     try { localStorage.setItem('engine', q.get('engine') || 's2000'); localStorage.setItem('shift', q.get('shift') || 'normal'); } catch (e) {}
-    let src = html.match(/<script>([\s\S]*)<\/script>/)[1].replace("fetch(`audio/loop", "fetch(`../audio/loop").replace("fetch('audio/start.wav')", "fetch('../audio/start.wav')");
+    let src = html.match(/<script>([\s\S]*)<\/script>/)[1].replace("fetch(`audio/${id}", "fetch(`../audio/${id}").replace("fetch('audio/start.wav')", "fetch('../audio/start.wav')");
     const off = new OfflineAudioContext(2, rate * dur, rate);
     let simT = 0;
     Object.defineProperty(off, 'currentTime', { get: () => simT });

@@ -34,7 +34,7 @@ More engines can be added as entries in the engine profile table.
 
 | Topic | Details |
 |---|---|
-| **Sound** | *Synth* is built from measured per-order strengths; *sample* is a CC0 loop. Timbre changes with load (accelerating / steady / decelerating) and rpm. |
+| **Sound** | *Sample* (default) plays rpm-matched loops cut from real YouTube recordings of each car; *synth* is built from measured per-order strengths. Timbre changes with load (accelerating / steady / decelerating) and rpm. |
 | **Shifting** | Normal or Sport program, automatic style (smooth at low rpm, at least 1.5 s apart). A matter of taste — not synchronized with a real car. |
 | **Stereo** | Engine bay (front) at center; exhaust/floor (rear) low frequencies pushed left/right with an inter-channel delay for a front/rear feel. Mono when off. |
 | **Late sound** | On Bluetooth, turn on *Bluetooth latency compensation*. |
@@ -52,6 +52,6 @@ More engines can be added as entries in the engine profile table.
 
 ## Licenses and data
 
-- Audio: `audio/LICENSE.txt` (all CC0).
+- Audio: loops are fragments of real YouTube recordings (**copyright belongs to the uploaders, non-commercial use, takedown on request**); full credits in [`audio/SOURCES.md`](audio/SOURCES.md). `start.wav` is CC0 (`audio/LICENSE.txt`).
 - Real-car video audio is **not stored**; only **derived statistics** (`cars/*.json`) are used.
 - Open source, non-commercial. The legal status of the derived statistics has **not been verified** (not legal advice). See [`cars/README.md`](cars/README.md).

@@ -261,3 +261,42 @@ pub fn fit(a: &[String]) {
     println!("{:?}", resp(&p, &fk).iter().map(|v| (v * 10.0).round() / 10.0).collect::<Vec<_>>());
     std::fs::write("work/fit_params.json", serde_json::to_string(&p).unwrap()).unwrap();
 }
+
+/// `pv8 rpmtrack REF.wav T0 T1 [CYL]`: print "time rpm" lines of the tracked engine rpm (used to pick loop segments).
+pub fn rpmtrack(a: &[String]) {
+    if a.len() < 3 { eprintln!("usage: pv8 rpmtrack REF.wav T0 T1 [CYL]"); std::process::exit(2) }
+    let mut c = Cfg::env(); if let Some(v) = a.get(3) { c.cyl = v.parse().unwrap(); c.ord0 = (c.cyl / 2).saturating_sub(1) }
+    let (sr, x) = load_wav(&a[0]); let (t, r) = track(&c, &x, sr, f(&a[1]), f(&a[2]));
+    for (t, r) in t.iter().zip(&r) { println!("{t:.2} {r:.0}") }
+}
+
+/// `pv8 mkloops SPEC.tsv [OUTROOT]`: cut seamless engine loops from the reference recordings in tools/work/<id>.wav.
+/// SPEC lines: `car <TAB> video_id <TAB> start_s <TAB> cylinders` (`#` comments). Per car, loops are written to OUTROOT/audio/<car>/loop<i>.wav in line order.
+/// Each loop is 1.3 s, closed with a 0.2 s equal-power crossfade, normalized to -18 dBFS RMS, 16-bit mono at the source rate. Prints the tracked median rpm
+/// of every loop (paste the per-car list into ENGINES[...].loopRpm in index.html; keep lines sorted by rpm).
+pub fn mkloops(a: &[String]) {
+    if a.is_empty() { eprintln!("usage: pv8 mkloops SPEC.tsv [OUTROOT]"); std::process::exit(2) }
+    let root = a.get(1).map(|s| s.as_str()).unwrap_or(".");
+    let spec = std::fs::read_to_string(&a[0]).unwrap_or_else(|e| panic!("cannot read {}: {e}", a[0]));
+    let mut cnt: std::collections::BTreeMap<String, usize> = Default::default(); let mut rpms: std::collections::BTreeMap<String, Vec<i64>> = Default::default();
+    let work = std::path::Path::new(&a[0]).parent().map(|p| p.join("work")).unwrap_or_else(|| "work".into());
+    for l in spec.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')) {
+        let p: Vec<&str> = l.split('\t').collect(); if p.len() < 4 { panic!("bad spec line: {l}") }
+        let (car, id, t0, cyl): (&str, &str, f64, usize) = (p[0], p[1], f(p[2]), p[3].parse().unwrap());
+        let (sr, x) = load_wav(work.join(format!("{id}.wav")).to_str().unwrap());
+        let (n, c) = ((1.3 * sr as f64) as usize, (0.2 * sr as f64) as usize); let s0 = (t0 * sr as f64) as usize;
+        assert!(s0 + n + c <= x.len(), "{id} {t0}: segment past end of file");
+        let raw = &x[s0..s0 + n + c]; let mut y: Vec<f64> = raw[..n].to_vec();
+        for i in 0..c { let w = (i as f64 / c as f64) * std::f64::consts::FRAC_PI_2; y[i] = raw[i] * w.sin() + raw[n + i] * w.cos() } // loop head blends into the material that follows the loop end
+        let rms = (y.iter().map(|v| v * v).sum::<f64>() / n as f64).sqrt().max(1e-9); let g = 10f64.powf(-18.0 / 20.0) / rms;
+        let i = { let e = cnt.entry(car.to_string()).or_insert(0); *e += 1; *e - 1 };
+        let dir = format!("{root}/audio/{car}"); std::fs::create_dir_all(&dir).unwrap();
+        let mut w = hound::WavWriter::create(format!("{dir}/loop{i}.wav"), hound::WavSpec { channels: 1, sample_rate: sr as u32, bits_per_sample: 16, sample_format: hound::SampleFormat::Int }).unwrap();
+        for v in &y { w.write_sample((v * g * 32767.0).round().clamp(-32768.0, 32767.0) as i16).unwrap() } w.finalize().unwrap();
+        let mut c4 = Cfg::env(); c4.cyl = cyl; c4.ord0 = (cyl / 2).saturating_sub(1);
+        let (_, r) = track(&c4, &x, sr, t0, t0 + 1.5); let med = (median(&r) / 10.0).round() as i64 * 10;
+        let (lo, hi) = (r.iter().cloned().fold(f64::MAX, f64::min), r.iter().cloned().fold(0.0, f64::max));
+        println!("{car} loop{i} {id}@{t0}s rpm median {med} (range {lo:.0}-{hi:.0})"); rpms.entry(car.to_string()).or_default().push(med);
+    }
+    for (car, v) in rpms { println!("{car} loopRpm: {v:?}") }
+}

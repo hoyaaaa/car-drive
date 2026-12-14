@@ -44,7 +44,7 @@ Latest result: tracking error (after correction) RMS 0.18 m/s, hand-shake false 
 |---|---|
 | `compare.sh` | Entry point of the full comparison pipeline |
 | `pv8/` | Rust crate with all analysis tools (`pv8 <subcommand>`; table below) |
-| `render.html` | Harness that renders the app script offline (includes substitution of the `audio/loop` and `audio/start.wav` paths) |
+| `render.html` | Harness that renders the app script offline (includes substitution of the `audio/<engine>/loop` and `audio/start.wav` paths; default mode is `sample`, CI passes `mode=synth`) |
 | `pv8 serve PORT ROOT RESULT` | Static server + receives render results |
 | `pv8 analyze` / `pv8 timeline` | Driving comparison (`REF.wav T0 T1 render.json LABEL`) / start-stop timeline (`render.json`) |
 | `pv8 resonance` | Separately measures the **fixed resonance H(f)** and the order strengths S[k] from the video (`pv8 resonance REF.wav start end [min rpm]`, writes `work/H_<ID>.json`). Only segments with a wide rpm range (3000~8800) are reliable |
@@ -57,6 +57,7 @@ Latest result: tracking error (after correction) RMS 0.18 m/s, hand-shake false 
 | `gear_test.js` | Shift-gap limit and Bluetooth latency compensation test |
 | `pv8 loadsplit` | Splits the reference video (or an app render json) into acceleration/steady/deceleration frames and compares order strengths per rpm bin (`pv8 loadsplit REF.wav start end [3000-4500,...]`) |
 | `RESEARCH.md` | **Racing-game / synthesis research survey + measurement results** |
+| `loops.tsv` | Segment spec for the sample loops: `pv8 mkloops tools/loops.tsv` cuts `audio/<car>/loop*.wav` from `tools/work/<id>.wav` and prints each loop's tracked rpm (paste into `ENGINES[...].loops`). Credits: `audio/SOURCES.md` |
 | `REFERENCES.md` | **List of YouTube videos used (add new ones when used)** |
 
 ## Adding an engine
@@ -72,3 +73,10 @@ If the cylinder count is not 4, give the analysis tools `CYL=6` (firing frequenc
 - `tools/realism_ci.sh` – headless render of every fingerprint's scenario (`BROWSER=<chrome binary>`) + check. Run by `.github/workflows/ci.yml` together with the version-sync, syntax and logic tests.
 - Known gap: the "order variation ratio" (real engines fluctuate more) is WARN-only until the synth closes it.
 - Port check: the Rust tools were verified against the former Python scripts on the same inputs. `make` reproduces `cars/*.json`, and `check`, `analyze`, `diag`, `loadsplit`, `resonance`, `onoff`, `timeline` and the icons give identical output. `fit` reaches the same fit error with different parameters.
+
+## Sample loops (v24)
+
+- `pv8 rpmtrack REF.wav T0 T1 [CYL]` prints `time rpm` to find steady segments (min trackable rpm: ~1200 for 4-cyl, ~800 for 6-cyl).
+- `pv8 mkloops tools/loops.tsv` builds the loops (see `audio/SOURCES.md` for processing). Add a source video to `REFERENCES.md` and `audio/SOURCES.md` whenever a loop is cut from it.
+- The old rule "source audio never goes into `audio/`" no longer applies to these loops; `tools/work/` itself is still never committed.
+- `realism_ci.sh` still gates the synth (`mode=synth`); the sample mode scores lower on the fingerprint (v24 seed 11: s2000 92.7%, gt3 82.0%) because the loops are real recordings, not tuned to it.
