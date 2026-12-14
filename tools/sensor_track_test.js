@@ -3,7 +3,7 @@ const fs=require('fs');
 const els={};const el=id=>els[id]||(els[id]={textContent:'',style:{},checked:false,value:0,disabled:false});
 let gcb=null,NOW=0;
 global.document={getElementById:el,addEventListener(){}};global.window={addEventListener(){}};
-global.navigator={geolocation:{watchPosition:cb=>{gcb=cb}}};global.performance={now:()=>NOW};
+Object.defineProperty(globalThis,'navigator',{value:{geolocation:{watchPosition:cb=>{gcb=cb}}},configurable:true,writable:true});global.performance={now:()=>NOW};
 global.requestAnimationFrame=()=>{};global.DeviceMotionEvent=undefined;global.localStorage={getItem(){return null},setItem(){}};
 const html=fs.readFileSync(process.argv[2],'utf8');
 let code=html.match(/<script>([\s\S]*)<\/script>/)[1];

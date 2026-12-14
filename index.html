@@ -35,7 +35,9 @@
   #bar::after{content:"";position:absolute;right:0;top:0;bottom:0;width:8%;background:rgba(255,77,77,.28)}
   #bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#35d07f,#f5c542 65%,var(--red));border-radius:6px}
   #turn{display:flex;align-items:center;justify-content:center;gap:10px;min-height:46px;color:#aab4c0}
-  #turnIc{font-size:34px;line-height:1}
+  #turnIc{width:38px;height:38px;display:inline-flex;color:var(--mut);transition:color .2s}
+  #turnIc svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+  #turnIc.l,#turnIc.r{color:#ffb020} #turnIc.s{color:var(--acc)}
   #turnTx{font-size:15px}
   #turnG{font-size:12px;color:var(--mut)}
   #start{width:100%;font-size:21px;font-weight:700;padding:19px;border:0;border-radius:16px;background:var(--red);color:#fff;letter-spacing:1px;box-shadow:0 6px 22px rgba(255,77,77,.28)}
@@ -70,7 +72,7 @@
       <div class="gstat"><div><b id="rpm">0</b><span>RPM</span></div><div style="text-align:right"><b id="gear">1</b><span>GEAR</span></div></div>
       <div id="bar"><i id="fill"></i></div>
     </div>
-    <div id="turn"><b id="turnIc">⏹</b><span id="turnTx">정차</span><span id="turnG"></span></div>
+    <div id="turn"><b id="turnIc" class="p"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="M10 17V7h3.2a3 3 0 0 1 0 6H10"/></svg></b><span id="turnTx">정차</span><span id="turnG"></span></div>
     <button id="start">시동 걸기</button>
     <div class="vol"><span>🔊</span><input type="range" id="vol" min="0" max="150" value="100"><span id="volv">100%</span></div>
     <div id="st"></div>
@@ -137,6 +139,13 @@ const $ = id => document.getElementById(id);
 // Stereo: two channels can't directly produce front/back -> imitate with band split + time delay.
 // Highs (>350Hz, engine bay = front) are L=R center; lows (<350Hz, exhaust/floor = rear) go only to R, delayed 0.6ms, so they pull to the left (ITD).
 // L channel = same sound as the original mono (LR crossover that sums flat) -> timbre is preserved in the analysis tool (ch0) and on phone mono speakers.
+// Drawn status icons (inline SVG, 24x24 grid, stroke = currentColor) instead of emoji
+const TURN_ICONS = {
+  l: '<svg viewBox="0 0 24 24"><path d="M20 19v-5a5 5 0 0 0-5-5H5"/><path d="M9 4.5 4.5 9 9 13.5"/></svg>', // curved arrow turning left
+  r: '<svg viewBox="0 0 24 24"><path d="M4 19v-5a5 5 0 0 1 5-5h10"/><path d="M15 4.5 19.5 9 15 13.5"/></svg>', // curved arrow turning right
+  s: '<svg viewBox="0 0 24 24"><path d="M12 21V4"/><path d="M6 10l6-6 6 6"/></svg>', // straight ahead
+  p: '<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="M10 17V7h3.2a3 3 0 0 1 0 6H10"/></svg>', // parked: rounded "P" sign
+};
 const stereoOn = true; let stDry, stWet; // stereo is always on (forced); mono mix is no longer selectable
 function buildStereo(input, out) {
   const bq = (type, f) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = 0.7071; return n; };
@@ -416,8 +425,8 @@ function step(dt) {
     const moving = kmh > 7, a = Math.abs(latShow);
     const want = !moving ? 0 : turnState !== 0 ? (a < 0.6 || Math.sign(latShow) !== turnState ? (a > 1.2 ? Math.sign(latShow) : 0) : turnState) : (a > 1.2 ? Math.sign(latShow) : 0);
     turnState = want;
-    const ic = want < 0 ? '⬅️' : want > 0 ? '➡️' : kmh > 2 ? '⬆️' : '⏹';
-    if ($('turnIc').textContent !== ic) $('turnIc').textContent = ic;
+    const ic = want < 0 ? 'l' : want > 0 ? 'r' : kmh > 2 ? 's' : 'p'; // left / right / straight / parked
+    if ($('turnIc').className !== ic) { $('turnIc').className = ic; $('turnIc').innerHTML = TURN_ICONS[ic]; }
     const tx = want < 0 ? '좌회전' : want > 0 ? '우회전' : kmh > 2 ? '직진' : '정차';
     if ($('turnTx').textContent !== tx) $('turnTx').textContent = tx;
     $('turnG').textContent = moving ? `횡G ${(latShow / 9.8).toFixed(2)}${useS ? '' : ' (GPS)'}` : '';
@@ -535,7 +544,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && started && 'wakeLock' in navigator)
     navigator.wakeLock.request('screen').then(w => wakeLock = w).catch(() => {});
 });
-const APP_VER = 'v16'; // always bump together with VER in sw.js (running version shown on screen)
+const APP_VER = 'v17'; // always bump together with VER in sw.js (running version shown on screen)
 if ($('ver')) $('ver').textContent = '버전 ' + APP_VER;
 if ($('hver')) $('hver').textContent = APP_VER; // version on the main screen
 // Update: when a new service worker is fetched (skipWaiting+claim) the page reloads by itself, but only while the engine is off (never cuts the sound while driving);
