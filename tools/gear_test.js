@@ -8,7 +8,7 @@ global.requestAnimationFrame=()=>{};global.DeviceMotionEvent=undefined;global.lo
 const src=fs.readFileSync(process.argv[2],'utf8').match(/<script>([\s\S]*)<\/script>/)[1];
 function load(code){
   (0,eval)(code+`;globalThis.T={step,set speed(v){target=v;smoothSpeed=v},get gear(){return gear},get rpm(){return rpm},set bt(v){btComp=v},
-    boot(){eng='on';ctx={currentTime:0};shiftG={gain:{value:1,cancelScheduledValues(){},setValueAtTime(){},linearRampToValueAtTime(){}}};shiftFx=()=>{};pop=()=>{};updateAudio=(r,t)=>{T.played=r}},get BT_LAT(){return BT_LAT}};`);
+    boot(){eng='on';ctx={currentTime:0};shiftG={gain:{value:1,cancelScheduledValues(){},setValueAtTime(){},linearRampToValueAtTime(){}}};pop=()=>{};updateAudio=(r,t)=>{T.played=r}},get BT_LAT(){return BT_LAT}};`);
   T.boot();
 }
 let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647-.5;

@@ -51,8 +51,9 @@ const LOOPS = 6;
 const NOMINAL_RPM = [1000, 2000, 3000, 4200, 5400, 6500]; // loop0~5 대략적 기준 RPM (귀로 조정)
 // S2000 기준 (실내 영상 분석: 풀가속 시 ~8600rpm에서 변속 → ~7150~7450rpm으로 낙하, 점화 피치 = rpm/30 Hz)
 const KMH_PER_KRPM = [7.2, 11, 15.2, 19.4, 23.2, 27.8]; // 기어별 1000rpm당 km/h (추정, 상위 기어는 영상과 일치)
-const IDLE = 900, REDLINE = 9000, DOWNSHIFT = 2000;
-const upshiftRpm = throttle => 3800 + throttle * 4700;   // 가볍게 달리면 일찍, 풀가속이면 ~8500rpm
+const IDLE = 900, REDLINE = 9000;
+// 변속 패턴은 오토로 고정: 앱은 속도로 기어를 추정할 뿐이라 실제 차(수동 포함)의 변속과 싱크를 맞출 수 없으므로, 오토처럼 낮은 rpm 에서 부드럽게 변속한다
+const AUTO = { up: t => 2000 + t * 3500, down: 1200, cruiseMin: 1500, kickMax: 2500 }; // 오토 패턴: 가볍게 2500rpm, 풀가속 ~5500rpm 에서 변속
 let mode = 'synth'; // 'synth' | 'sample'
 
 const $ = id => document.getElementById(id);
@@ -239,12 +240,10 @@ function setMode(m) {
 }
 
 // 변속 효과: 업시프트 순간 점화 컷(소리가 잠깐 푹 꺼짐) + 풀가속이면 백파이어 팝. 다운시프트는 작은 팝만
-function shiftFx(up, throttle) {
-  const t = ctx.currentTime, dip = up ? 0.15 + 0.5 * (1 - throttle) : 0.7;
+function shiftFx() { // 오토: 점화 컷·팝 없이 부드러운 토크 저하만
+  const t = ctx.currentTime;
   shiftG.gain.cancelScheduledValues(t); shiftG.gain.setValueAtTime(shiftG.gain.value, t);
-  shiftG.gain.linearRampToValueAtTime(dip, t + 0.025); shiftG.gain.linearRampToValueAtTime(1, t + 0.16);
-  if (up && throttle > 0.6) { setTimeout(() => pop(0.9), 60); if (Math.random() < 0.6) setTimeout(() => pop(0.6), 130 + Math.random() * 60); }
-  else if (!up) setTimeout(() => pop(0.35), 80);
+  shiftG.gain.linearRampToValueAtTime(0.85, t + 0.025); shiftG.gain.linearRampToValueAtTime(1, t + 0.16);
 }
 function pop(level) {
   if (!ctx || eng !== 'on') return;
@@ -332,11 +331,11 @@ function step(dt) {
   let rpmWanted = kmh / KMH_PER_KRPM[gear] * 1000;
   const g0 = gear;
   if (clock - lastShift >= SHIFT_GAP) { // 변속 간격 제한
-    if (rpmWanted > upshiftRpm(throttle) && gear < KMH_PER_KRPM.length - 1) gear++;
-    else if (throttle < 0.3 && gear < KMH_PER_KRPM.length - 1 && kmh / KMH_PER_KRPM[gear + 1] * 1000 > 2200) gear++; // 정속: 높은 기어로
-    else if (rpmWanted < DOWNSHIFT && gear > 0) gear--;
-    else if (throttle > 0.7 && rpmWanted < 3500 && gear > 0 && kmh / KMH_PER_KRPM[gear - 1] * 1000 < 6000) gear--; // 킥다운
-    if (gear !== g0) { lastShift = clock; if (eng === 'on' && ctx) shiftFx(gear > g0, throttle); }
+    if (rpmWanted > AUTO.up(throttle) && gear < KMH_PER_KRPM.length - 1) gear++;
+    else if (throttle < 0.3 && gear < KMH_PER_KRPM.length - 1 && kmh / KMH_PER_KRPM[gear + 1] * 1000 > AUTO.cruiseMin) gear++; // 정속: 높은 기어로
+    else if (rpmWanted < AUTO.down && gear > 0) gear--;
+    else if (throttle > 0.7 && rpmWanted < AUTO.kickMax && gear > 0 && kmh / KMH_PER_KRPM[gear - 1] * 1000 < 5200) gear--; // 킥다운
+    if (gear !== g0) { lastShift = clock; if (eng === 'on' && ctx) shiftFx(); }
   }
   if (eng === 'on' && ctx && overrun > 0.5 && rpm > 4500 && Math.random() < dt * overrun * 3) pop(0.25 + Math.random() * 0.3); // 감속 시 배기 팝
   rpmWanted = Math.min(REDLINE, Math.max(IDLE, kmh / KMH_PER_KRPM[gear] * 1000) + throttle * 400);
@@ -436,7 +435,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && started && 'wakeLock' in navigator)
     navigator.wakeLock.request('screen').then(w => wakeLock = w).catch(() => {});
 });
-const APP_VER = 'v6'; // sw.js 의 VER 과 항상 같이 올릴 것 (화면에 표시되는 실행 중 버전)
+const APP_VER = 'v7'; // sw.js 의 VER 과 항상 같이 올릴 것 (화면에 표시되는 실행 중 버전)
 if ($('ver')) $('ver').textContent = '버전 ' + APP_VER;
 // 업데이트: 새 서비스워커가 받아지면(skipWaiting+claim) 버튼이 "새 버전 적용"으로 바뀌고, 누르면 다시 불러온다 (주행 중 소리가 끊기지 않게 자동 새로고침은 하지 않음)
 if ('serviceWorker' in navigator && $('upd')) {
