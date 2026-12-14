@@ -11,12 +11,12 @@ This replaced the earlier oscillator synthesis as the default (the synth is stil
 
 ## Loops
 
-Cut with `pv8 mkloops tools/loops.tsv` (spec = `tools/loops.tsv`): mono, 22.05 kHz, 1.3 s, a 0.2 s equal-power crossfade closes the loop seam, normalized to -18 dBFS RMS, 16-bit WAV. `rpm` is the tracked median engine speed of the segment (`pv8 rpmtrack`); it is what `ENGINES[...].loops` in `index.html` holds.
+Cut with `pv8 mkloops tools/loops.tsv` (spec = `tools/loops.tsv`): mono, 22.05 kHz, 1.3 s, 16-bit WAV. Processing, in order: (1) noise reduction: spectral mask keeping only the half-orders of the tracked engine rpm below order 10 (stop band -9 dB; `NR` env var, 1 = off), below 25 Hz removed, and at idle narrow non-engine peaks (whistles) above order 10 clamped; (2) the slow level wobble inside the loop flattened by 70% (max ±6 dB); (3) a 0.2 s equal-power crossfade closes the loop seam; (4) level = RMS of the 50 Hz..4 kHz band set to -25 dBFS (peak capped at -0.9 dBFS); the app raises the sample bus by +7 dB (`SAMPLE_GAIN`). `rpm` is the tracked median engine speed of the segment (`pv8 rpmtrack`); it is what `ENGINES[...].loops` in `index.html` holds.
 
 | Engine | Video | Title / channel | Segments (start s → loop index) |
 |---|---|---|---|
-| s2000 | [BvjHdaw2OpU](https://www.youtube.com/watch?v=BvjHdaw2OpU) | Honda S2000 ACCELERATION 0-227 km/h 9000 RPM! / AutoTopNL | 139.2 → loop7 (7490 rpm), 143.4 → loop8 (8030), 148.3 → loop9 (8500) |
-| s2000 | [Td3Uv2KZuJE](https://www.youtube.com/watch?v=Td3Uv2KZuJE) | S2000 Freeway Pull / channel not recorded | 84.3 → loop2 (3800), 120.4 → loop3 (4530), 66.3 → loop4 (4980), 48.2 → loop5 (5690), 40.0 → loop6 (6350) |
+| s2000 | [BvjHdaw2OpU](https://www.youtube.com/watch?v=BvjHdaw2OpU) | Honda S2000 ACCELERATION 0-227 km/h 9000 RPM! / AutoTopNL | 89.3 → loop2 (3110 rpm), 139.2 → loop9 (7490), 143.4 → loop10 (8030), 148.3 → loop11 (8500) |
+| s2000 | [Td3Uv2KZuJE](https://www.youtube.com/watch?v=Td3Uv2KZuJE) | S2000 Freeway Pull / channel not recorded | 134.15 → loop3 (3390), 84.3 → loop4 (3800), 120.4 → loop5 (4530), 66.3 → loop6 (4980), 48.2 → loop7 (5690), 40.0 → loop8 (6350) |
 | s2000 | [je7x76lEN5I](https://www.youtube.com/watch?v=je7x76lEN5I) | Honda S2000 quick pull in second and third. / channel not recorded | 16.0 → loop0 (1790), 18.7 → loop1 (2130) |
 | gt3 | [cwtu6lSpX6I](https://www.youtube.com/watch?v=cwtu6lSpX6I) | PORSCHE 911 GT3 992 0-319KMH *INSANE* SOUND by AutoTopNL / AutoTopNL | 41.2 → loop0 (1490 rpm), 85.4 → loop1 (2720), 3.6 → loop2 (3740), 45.3 → loop3 (4580), 135.5 → loop4 (5770), 47.3 → loop5 (6300), 61.3 → loop6 (6540), 94.6 → loop7 (7670), 100.5 → loop8 (7810), 218.4 → loop9 (8260), 92.2 → loop10 (8620) |
 

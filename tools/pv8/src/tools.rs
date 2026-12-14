@@ -272,7 +272,7 @@ pub fn rpmtrack(a: &[String]) {
 
 /// `pv8 mkloops SPEC.tsv [OUTROOT]`: cut seamless engine loops from the reference recordings in tools/work/<id>.wav.
 /// SPEC lines: `car <TAB> video_id <TAB> start_s <TAB> cylinders` (`#` comments). Per car, loops are written to OUTROOT/audio/<car>/loop<i>.wav in line order.
-/// Each loop is 1.3 s, closed with a 0.2 s equal-power crossfade, normalized to -18 dBFS RMS, 16-bit mono at the source rate. Prints the tracked median rpm
+/// Each loop is 1.3 s, closed with a 0.2 s equal-power crossfade, normalized to -25 dBFS RMS in the 50 Hz..4 kHz band (peak capped at -0.9 dBFS), 16-bit mono at the source rate. Prints the tracked median rpm
 /// of every loop (paste the per-car list into ENGINES[...].loopRpm in index.html; keep lines sorted by rpm).
 pub fn mkloops(a: &[String]) {
     if a.is_empty() { eprintln!("usage: pv8 mkloops SPEC.tsv [OUTROOT]"); std::process::exit(2) }
@@ -286,17 +286,61 @@ pub fn mkloops(a: &[String]) {
         let (sr, x) = load_wav(work.join(format!("{id}.wav")).to_str().unwrap());
         let (n, c) = ((1.3 * sr as f64) as usize, (0.2 * sr as f64) as usize); let s0 = (t0 * sr as f64) as usize;
         assert!(s0 + n + c <= x.len(), "{id} {t0}: segment past end of file");
-        let raw = &x[s0..s0 + n + c]; let mut y: Vec<f64> = raw[..n].to_vec();
+        let nr: f64 = std::env::var("NR").ok().and_then(|v| v.parse().ok()).unwrap_or(0.35); // stop-band gain of the noise reduction (1 = off)
+        let mut c4 = Cfg::env(); c4.cyl = cyl; c4.ord0 = (cyl / 2).saturating_sub(1);
+        let (tt, rr) = track(&c4, &x, sr, t0, t0 + 1.5);
+        let seg: Vec<f64> = if nr < 1.0 { denoise(&x[s0..s0 + n + c], sr, &tt, &rr, t0, nr, 0.0) } else { x[s0..s0 + n + c].to_vec() };
+        let raw = &seg[..]; let mut y: Vec<f64> = raw[..n].to_vec();
         for i in 0..c { let w = (i as f64 / c as f64) * std::f64::consts::FRAC_PI_2; y[i] = raw[i] * w.sin() + raw[n + i] * w.cos() } // loop head blends into the material that follows the loop end
-        let rms = (y.iter().map(|v| v * v).sum::<f64>() / n as f64).sqrt().max(1e-9); let g = 10f64.powf(-18.0 / 20.0) / rms;
+        { // flatten slow level wobble inside the loop (it would repeat every 1.3 s as a pulse): 70% of the deviation of the 100 ms RMS envelope, capped at +-6 dB
+            let wl = sr / 10; let cs = [0.0, y.iter().map(|v| v * v).sum::<f64>()];
+            let env: Vec<f64> = (0..n).map(|i| { // circular window: the loop ends must get the same gain or the seam clicks
+                let sq = |j: usize| y[j % n] * y[j % n]; let e: f64 = (0..wl).map(|d| sq(i + n - wl / 2 + d)).sum::<f64>() / wl as f64; e.sqrt().max(1e-9) }).collect();
+            let m = (cs[1] / n as f64).sqrt(); for i in 0..n { y[i] *= (m / env[i]).powf(0.7).clamp(0.5, 2.0) }
+        }
+        let rms = { // level = RMS of the 50 Hz..4 kHz band (engine band), so rumble/hiss does not decide how loud a loop is
+            use rustfft::{FftPlanner, num_complex::Complex}; let mut b: Vec<Complex<f64>> = y.iter().map(|v| Complex::new(*v, 0.0)).collect(); FftPlanner::<f64>::new().plan_fft_forward(n).process(&mut b);
+            let e: f64 = (0..=n / 2).filter(|k| { let f = *k as f64 * sr as f64 / n as f64; (50.0..4000.0).contains(&f) }).map(|k| b[k].norm_sqr()).sum::<f64>() * 2.0;
+            (e / (n as f64 * n as f64)).sqrt().max(1e-9) };
+        let pk = y.iter().fold(1e-9f64, |m, v| m.max(v.abs())); let g = (10f64.powf(-25.0 / 20.0) / rms).min(0.9 / pk); // peak cap: never clip
         let i = { let e = cnt.entry(car.to_string()).or_insert(0); *e += 1; *e - 1 };
         let dir = format!("{root}/audio/{car}"); std::fs::create_dir_all(&dir).unwrap();
         let mut w = hound::WavWriter::create(format!("{dir}/loop{i}.wav"), hound::WavSpec { channels: 1, sample_rate: sr as u32, bits_per_sample: 16, sample_format: hound::SampleFormat::Int }).unwrap();
         for v in &y { w.write_sample((v * g * 32767.0).round().clamp(-32768.0, 32767.0) as i16).unwrap() } w.finalize().unwrap();
-        let mut c4 = Cfg::env(); c4.cyl = cyl; c4.ord0 = (cyl / 2).saturating_sub(1);
-        let (_, r) = track(&c4, &x, sr, t0, t0 + 1.5); let med = (median(&r) / 10.0).round() as i64 * 10;
+        let r = rr.clone(); let med = (median(&r) / 10.0).round() as i64 * 10;
         let (lo, hi) = (r.iter().cloned().fold(f64::MAX, f64::min), r.iter().cloned().fold(0.0, f64::max));
         println!("{car} loop{i} {id}@{t0}s rpm median {med} (range {lo:.0}-{hi:.0})"); rpms.entry(car.to_string()).or_default().push(med);
     }
     for (car, v) in rpms { println!("{car} loopRpm: {v:?}") }
+}
+
+/// Spectral noise reduction for a loop segment: attenuates everything that is not near a half-order of the tracked engine speed (below order 10).
+/// `g` = linear gain of the stop band (1 = off); returns the processed signal and the comb-energy share (dB, before -> after in the caller).
+fn denoise(x: &[f64], sr: usize, tt: &[f64], rr: &[f64], t0: f64, g: f64, fire_ord: f64) -> Vec<f64> {
+    use rustfft::{FftPlanner, num_complex::Complex};
+    let (n, hop) = (2048usize, 512usize);
+    let w: Vec<f64> = (0..n).map(|i| 0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / n as f64).cos()).collect();
+    let mut pl = FftPlanner::<f64>::new(); let (fw, bw) = (pl.plan_fft_forward(n), pl.plan_fft_inverse(n));
+    let (mut out, mut norm) = (vec![0.0; x.len() + n + n], vec![0.0; x.len() + n + n]); let _ = fire_ord;
+    let x: Vec<f64> = x.iter().cloned().chain(std::iter::repeat(0.0).take(n)).collect(); let len0 = x.len() - n; // zero-pad the tail so the last samples are covered by full windows
+    let mut s0 = 0usize;
+    while s0 + n <= x.len() {
+        let _ = (t0, tt); let frev = median(rr) / 60.0; // loops are near-steady: one rpm per loop (per-frame tracking glitches caused clicks)
+        let mut b: Vec<Complex<f64>> = (0..n).map(|i| Complex::new(x[s0 + i] * w[i], 0.0)).collect(); fw.process(&mut b);
+        let mag: Vec<f64> = b[..=n / 2].iter().map(|c| c.norm()).collect();
+        let dense = frev * (n as f64) / (sr as f64) < 3.0; // harmonics closer than 3 bins (idle): above order 10 a narrow peak is a whistle/tone, not the engine
+        for k in 0..=n / 2 {
+            let f = k as f64 * sr as f64 / n as f64; let ord = f / frev; // engine order of this bin
+            let pk = if dense && ord >= 10.0 && k >= 16 && k + 16 <= n / 2 { let mut w: Vec<f64> = mag[k - 15..=k + 15].to_vec(); w.sort_by(|a, b| a.partial_cmp(b).unwrap()); (2.0 * w[15] / (mag[k] + 1e-12)).min(1.0) } else { 1.0 };
+            let m = if f < 25.0 { 0.0 } else if ord >= 10.0 { 1.0 } else {
+                let d = ((ord * 2.0).round() / 2.0 - ord).abs() * frev; // Hz distance to the nearest half-order
+                let hw = 0.04 * frev + 0.01 * f; let bump = (-(d / hw).powi(2)).exp(); g + (1.0 - g) * bump };
+            let m = m * pk; b[k] *= m; if k > 0 && k < n / 2 { b[n - k] *= m }
+        }
+        bw.process(&mut b);
+        for i in 0..n { out[s0 + i] += b[i].re / n as f64 * w[i]; norm[s0 + i] += w[i] * w[i] }
+        s0 += hop;
+    }
+    // floor on the divisor: at the segment edges the window overlap is incomplete (dividing by ~0 amplified noise into a spike)
+    (0..len0).map(|i| out[i] / norm[i].max(0.5)).collect()
 }
