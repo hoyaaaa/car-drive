@@ -36,6 +36,8 @@
   <div style="margin:8px 0">🔊 볼륨 <input type="range" id="vol" min="0" max="150" value="100" style="width:60%;vertical-align:middle"> <span id="volv">100%</span></div>
   <button id="mode" style="background:#456;font-size:16px;padding:10px 20px">소리: 합성(S2000)</button>
   <label><input type="checkbox" id="sim"> 시뮬레이터 (GPS 대신 슬라이더)</label>
+  <div id="ver" style="font-size:12px;color:#888"></div>
+  <button id="upd" style="background:#333;font-size:14px;padding:8px 16px">업데이트 확인</button>
   <input type="range" id="simSpeed" min="0" max="180" value="0" disabled>
   <div id="st"></div>
   <div id="ms"></div>
@@ -339,7 +341,25 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && started && 'wakeLock' in navigator)
     navigator.wakeLock.request('screen').then(w => wakeLock = w).catch(() => {});
 });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+const APP_VER = 'v4'; // sw.js 의 VER 과 항상 같이 올릴 것 (화면에 표시되는 실행 중 버전)
+if ($('ver')) $('ver').textContent = '버전 ' + APP_VER;
+// 업데이트: 새 서비스워커가 받아지면(skipWaiting+claim) 버튼이 "새 버전 적용"으로 바뀌고, 누르면 다시 불러온다 (주행 중 소리가 끊기지 않게 자동 새로고침은 하지 않음)
+if ('serviceWorker' in navigator && $('upd')) {
+  const upd = $('upd'); let fresh = false; const had = !!navigator.serviceWorker.controller;
+    const label = () => { upd.textContent = fresh ? '새 버전 적용 (눌러서 다시 열기)' : '업데이트 확인'; };
+  navigator.serviceWorker.register('sw.js').then(label, () => { upd.style.display = 'none'; });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { fresh = true; label(); } });
+  upd.onclick = async () => {
+    if (fresh) return location.reload();
+    upd.textContent = '확인 중…';
+    try {
+      const reg = await navigator.serviceWorker.getRegistration(); await reg.update();
+      await new Promise(r => setTimeout(r, 6000)); // 새 버전을 받아 활성화될 시간
+    } catch (e) { upd.textContent = '확인 실패 (네트워크?)'; return; }
+    if (fresh) return location.reload();
+    upd.textContent = '최신 버전입니다 (' + APP_VER + ')';
+  };
+}
 </script>
 </body>
 </html>
