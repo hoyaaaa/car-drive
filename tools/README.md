@@ -90,7 +90,21 @@ If the cylinder count is not 4, give the analysis tools `CYL=6` (firing frequenc
 4. `pv8 mkorders ...` last (noiseRms depends on the final levels), then check a ramp render (`g_r`-style, per-second RMS): no step above ~4 dB except at gear changes.
 5. Randomisation in `index.html` (`grainVoice`, `updateAudio`) may only lower the level (per-voice 0.9-1.0, per-grain 0.7-1.0); never let randomness exceed full scale.
 
-GT86 and Supra have not gone through step 3 yet.
+## Loop validation (`tools/check_loops.py`) — run before every loop commit, also in CI
+
+`python3 tools/check_loops.py [--soft car,car]` checks **every loop of every engine** in `index.html` and exits 1 on FAIL:
+
+| Check | FAIL when |
+|---|---|
+| counts | wav files, `orders.json` rpm list, `index.html` `loops`, `sw.js` `Array(N)` disagree |
+| clip / seam | NaN, peak > 0.99, or `|last-first|` > 0.3 x RMS |
+| ticks | 2 ms envelope of >300 Hz, max/median > 8 (v36 S2000 loop0 was 15.6) |
+| engine order | dominant 20-1500 Hz peak is not a (half-)integer multiple of the firing frequency (WARN if not 1x) |
+| whistles | narrow peak (>25 dB over the louder neighbour side, 2-10.5 kHz) that is not an engine order |
+| loudness | A-weighted level more than 3 dB off the 1.5 dB per 1000 rpm curve |
+
+Every new problem found by ear or measurement (like the ticks) must become a check here, in the same commit as the fix. `--soft` turns FAILs of listed engines into WARN; CI uses `--soft gt86,supra` only until their loudness is normalised (gt86 loop1 -4.2 dB, supra loop1 -6.0 dB) — remove it then.
+
 
 ## Re-synthesis tables (v26)
 
