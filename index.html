@@ -562,7 +562,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && started && 'wakeLock' in navigator)
     navigator.wakeLock.request('screen').then(w => wakeLock = w).catch(() => {});
 });
-const APP_VER = 'v18'; // always bump together with VER in sw.js (running version shown on screen)
+const APP_VER = 'v19'; // always bump together with VER in sw.js (running version shown on screen)
 if ($('ver')) $('ver').textContent = '버전 ' + APP_VER;
 if ($('hver')) $('hver').textContent = APP_VER; // version on the main screen
 // Update: when a new service worker is fetched (skipWaiting+claim) the page reloads by itself, but only while the engine is off (never cuts the sound while driving);
