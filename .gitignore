@@ -1,7 +1,5 @@
 tools/work/
-tools/.venv/
 .claude/
 .DS_Store
-__pycache__/
-*.pyc
 qr.png
+tools/pv8/target/

@@ -1,0 +1,12 @@
+[package]
+name = "pv8"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+base64 = "0.23.1"
+hound = "3.5.1"
+png = "0.18.1"
+rustfft = "6.4.1"
+serde = "1.0.230"
+serde_json = { version = "1.0.157", features = ["preserve_order"] }

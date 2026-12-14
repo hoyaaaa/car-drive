@@ -35,9 +35,9 @@ Compare **statistics**, not waveforms (this cannot replace a human ear, but "reg
 
 | Metric | What it looks at | Implementation |
 |---|---|---|
-| Order spectrum (0.5~12 orders, per rpm bin) | Overall timbre | `tools/analyze.py`, `realism.py` |
+| Order spectrum (0.5~12 orders, per rpm bin) | Overall timbre | `pv8 analyze`, `pv8 realism` |
 | Half-order / noise between orders | "Too clean" | Same as above |
-| Frame-to-frame variation of order amplitude (dB standard deviation) | Jitter, AM, roughness | `realism.py` |
+| Frame-to-frame variation of order amplitude (dB standard deviation) | Jitter, AM, roughness | `pv8 realism` |
 | spectral flatness | Degree of pure-tone character | Proposed [not implemented] |
 | Modulation spectrum 20~100 Hz | roughness | Proposed [not implemented] |
 | Psychoacoustics (MoSQITo: loudness/sharpness/roughness) | Perceptual correspondence | Needs SPL calibration, proposed [not implemented] |

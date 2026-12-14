@@ -34,7 +34,7 @@ The synth side uses **only numbers** extracted from the reference videos, so it 
 
 ## 3. Measurements (what we actually ran and confirmed)
 
-Tool: `tools/resonance.py` — when rpm changes, the sound of order k sweeps over the absolute frequency `f = k·rpm/60`.
+Tool: `pv8 resonance` — when rpm changes, the sound of order k sweeps over the absolute frequency `f = k·rpm/60`.
 We solve by alternating least squares, splitting it as `L[frame,k] (dB) = S[k] (order-specific strength) + H(f) (frequency-fixed resonance)`.
 H(f) is the body/exhaust resonance that always boosts the sound at the same frequencies regardless of rpm.
 
@@ -84,7 +84,7 @@ Output level: peak −0.8dBFS, RMS −5.3dBFS (−5.1 before the fix) — no cha
 - **We could not confirm by ear whether it improved.** Only the numbers (spectrum) improved. The user must listen and judge.
 
 ### 3.7 Acceleration vs deceleration (throttle lift) — came out **opposite** to the game sources
-`tools/onoff.py`: frames where rpm rises faster than 400rpm/s are acceleration, frames where it falls are deceleration, and the same rpm bins are compared (S2000-A 40~163 s).
+`pv8 onoff`: frames where rpm rises faster than 400rpm/s are acceleration, frames where it falls are deceleration, and the same rpm bins are compared (S2000-A 40~163 s).
 
 | rpm bin | Overall level accel / decel | High orders (13~24, relative to 2nd) accel / decel |
 |---|---|---|
@@ -110,7 +110,7 @@ Output level: peak −0.8dBFS, RMS −5.3dBFS (−5.1 before the fix) — no cha
 - Limitation: that saturation is the main cause of the harshness is a numerical estimate. If it persists, it may be a CarPlay codec/bandwidth issue, so try to tell them apart with "Timbre: soft" (cut above 2.5kHz).
 
 ## 4. Load, shift, and latency compensation (what was applied on measured evidence and what was not)
-Every item was **measured first on the same reference video (S2000-A), and only those where a difference was confirmed** were added. Load classification uses `loadsplit.py` (acceleration > +300rpm/s, steady |slope| < 120, deceleration < −300).
+Every item was **measured first on the same reference video (S2000-A), and only those where a difference was confirmed** were added. Load classification uses `pv8 loadsplit.py` (acceleration > +300rpm/s, steady |slope| < 120, deceleration < −300).
 
 ### 4.1 What was applied
 | Item | Measured evidence | Implementation (`index.html`) | After applying |
@@ -151,8 +151,8 @@ Every item was **measured first on the same reference video (S2000-A), and only 
 - Limitations: ① tunnels have no map or vehicle speed, so it is "hold then fade", and a tunnel longer than 25 seconds goes to 0. ② On a phone where GPS updates stop when stationary, the previous speed can remain for up to about 13 seconds after stopping (whether iOS keeps providing updates while stopped needs to be confirmed on a real device). ③ All are synthetic-scenario results and were not confirmed with a real car or a real phone.
 
 ## 4.5 Adding the Porsche 911 GT3 profile (v12)
-- Engine: flat-six 4.0 naturally aspirated, 9000rpm. Firing = rpm/20 Hz → **the 3rd order is the reference (0dB)**, and the 6th, 9th, and 12th orders form the backbone. The analysis tools were generalized with `CYL=6` (`analyze.py`, `resonance.py`).
-- Reference video: GT3-A (estimated interior) 108~130 s. Order strengths S[k] separated with `resonance.py`: 1st −7, 2nd −14, 3rd 0, 4th −21, 6th −20, 9th −28, 12th and beyond about −30dB. The fixed resonance H(f) is +20dB near 650Hz and drops sharply above 2kHz (−16dB@3kHz). 3-biquad approximation error 1.5dB, fit residual RMS 6.7dB (more fluctuation than the S2000 video).
+- Engine: flat-six 4.0 naturally aspirated, 9000rpm. Firing = rpm/20 Hz → **the 3rd order is the reference (0dB)**, and the 6th, 9th, and 12th orders form the backbone. The analysis tools were generalized with `CYL=6` (`analyze.py`, `pv8 resonance`).
+- Reference video: GT3-A (estimated interior) 108~130 s. Order strengths S[k] separated with `pv8 resonance`: 1st −7, 2nd −14, 3rd 0, 4th −21, 6th −20, 9th −28, 12th and beyond about −30dB. The fixed resonance H(f) is +20dB near 650Hz and drops sharply above 2kHz (−16dB@3kHz). 3-biquad approximation error 1.5dB, fit residual RMS 6.7dB (more fluctuation than the S2000 video).
 - App comparison (`SCN=steps`, 3-second step speeds): at 5500~8800rpm most orders are within ±7dB. At 6500~7600rpm the app is +8~9dB higher on orders 9~11; 3000~4500rpm has only 2 video frames so **cannot be judged**; 4500~5500rpm has no video frames.
 - Estimates and assumptions (not verified): ① the gear ratios rely on memory of the PDK 7-speed ratios and were fitted to the video's top-speed segment (~8300rpm≈319km/h), matching only the video's shift drop (5th→6th ≈1.23x). They could not be checked against a real car's speedometer. ② The per-load and per-rpm shelves (shLoad/shHigh/shOver) and the strength of noise between orders share the values measured on the S2000 as-is (the GT3 was not measured split into acceleration/steady). ③ Orders 25 and above are extrapolated because they are outside the analysis range (3.5kHz). ④ Not confirmed by ear.
 

@@ -1,0 +1,263 @@
+//! Analysis subcommands: analyze, diag (laser_diag), loadsplit, onoff, resonance, fit (fit_filters), timeline.
+use crate::dsp::*;
+use rustfft::num_complex::Complex;
+use std::collections::BTreeMap;
+
+fn f(s: &str) -> f64 { s.parse().unwrap_or_else(|_| panic!("number expected: {s}")) }
+fn wav_or_render(p: &str) -> (usize, Vec<f64>) { if p.ends_with(".json") { let r = load_render(p); (r.sr, r.x) } else { load_wav(p) } }
+fn jf(v: &[f64], w: usize, p: usize) -> String { v.iter().map(|x| format!("{x:w$.p$}")).collect() }
+
+/// analyze REF.wav T0 T1 render.json LABEL: reference vs app (pitch track, shifts, per-order level, between-order noise)
+pub fn analyze(a: &[String]) {
+    let c = Cfg::env(); let (t0, t1, label) = (f(&a[1]), f(&a[2]), &a[4]);
+    let (sr, x) = load_wav(&a[0]); let (tr, rr) = track(&c, &x, sr, t0, t1); let ref_sh = shifts(&tr, &rr);
+    let d = load_render(&a[3]); let (sa, xa) = (d.sr, &d.x);
+    // pipeline check: does the same tracker recover the app's rpm from the app sound? (full-throttle section)
+    let (tt, rt) = track(&c, xa, sa, 2.0, 11.0);
+    let err = (tt.iter().zip(&rt).map(|(t, r)| (r - interp(*t, &d.t, &d.rpm)).powi(2)).sum::<f64>() / tt.len() as f64).sqrt();
+    let app_sh = shifts(&d.t, &d.rpm);
+    let rms = (xa.iter().map(|v| v * v).sum::<f64>() / xa.len() as f64).sqrt();
+    println!("\n===== [{label}] reference {t0:.0}~{t1:.0}s  vs  app =====");
+    println!("(output level) app peak {:.1}dBFS, RMS {:.1}dBFS  (peak near -1dBFS risks clipping)", db(xa.iter().fold(0.0f64, |m, v| m.max(v.abs())) + 1e-9), db(rms + 1e-9));
+    println!("(check) rpm error RMS of tracker recovering app rpm from app sound: {err:.0} rpm  <- if large, the order comparison below is also unreliable");
+    println!("Shifts (rpm before -> lowest rpm after)\n  ref: {ref_sh:?}\n  app: {app_sh:?}");
+    for &(lo, hi) in &c.bins {
+        let r = orders(&c, &x, sr, &tr, &rr, t0, t1, lo, hi); let p = orders(&c, xa, sa, &d.t, &d.rpm, 0.0, 99.0, lo, hi);
+        println!("\n[{lo}-{hi}rpm] frames ref {} / app {}", r.as_ref().map_or(0, |o| o.n), p.as_ref().map_or(0, |o| o.n));
+        let (Some(r), Some(p)) = (r, p) else { println!("  (no data in this rpm range on one side)"); continue };
+        println!("  order |{}", (1..=12).map(|k| format!("{k:>6}")).collect::<String>());
+        println!("  ref   |{}", jf(&r.orders[..12], 6, 0)); println!("  app   |{}", jf(&p.orders[..12], 6, 0));
+        let dif: Vec<f64> = (0..12).map(|i| p.orders[i] - r.orders[i]).collect();
+        println!("  diff  |{}   (app-ref dB; beyond ±6 is clearly audible)", dif.iter().map(|v| format!("{v:+6.0}")).collect::<String>());
+        println!("  high orders (13~24) mean: ref {:.0}dB / app {:.0}dB", mean(&r.orders[12..]), mean(&p.orders[12..]));
+        println!("  noise order |{}", (1..=8).map(|k| format!("{:>6}", k as f64 + 0.5)).collect::<String>());
+        println!("  ref         |{}", jf(&r.half, 6, 0)); println!("  app         |{}", jf(&p.half, 6, 0));
+        println!("  between-order noise (vs 2nd order): ref {:.0}dB / app {:.0}dB  <- if app is much lower, the sound is \"too clean\"", mean(&r.half), mean(&p.half));
+    }
+}
+
+/// diag REF.wav T0 T1 render.json [CYL]: why does the synth sound like a laser? rpm dynamics, peak smear, per-order level fluctuation
+pub fn diag(a: &[String]) {
+    let mut c = Cfg::env(); if let Some(v) = a.get(4) { c.cyl = v.parse().unwrap(); c.ord0 = (c.cyl / 2).saturating_sub(1) }
+    let (t0, t1) = (f(&a[1]), f(&a[2])); let (sr, x) = load_wav(&a[0]); let (tr, rr) = track(&c, &x, sr, t0, t1);
+    let d = load_render(&a[3]); let xr = &x[(t0 * sr as f64) as usize..((t1 * sr as f64) as usize).min(x.len())];
+    let trr: Vec<f64> = tr.iter().map(|t| t - t0).collect(); let (lo, hi) = (6500.0, 7600.0);
+    dyn_(&tr, &rr, "real"); dyn_(&d.t, &d.rpm, "app");
+    width(xr, sr, &trr, &rr, lo, hi, "real"); width(&d.x, d.sr, &d.t, &d.rpm, lo, hi, "app");
+    flux_by_order(xr, sr, &trr, &rr, lo, hi, "real"); flux_by_order(&d.x, d.sr, &d.t, &d.rpm, lo, hi, "app");
+}
+fn dyn_(t: &[f64], r: &[f64], name: &str) {
+    let n = ((t[t.len() - 1] - t[0]) / 0.1).ceil() as usize;
+    let rr: Vec<f64> = (0..n).map(|i| interp(t[0] + i as f64 * 0.1, t, r)).collect();
+    let v: Vec<f64> = rr.windows(2).map(|w| (w[1] - w[0]).abs() / 0.1).collect(); let det = std(&detrend_ma(&rr, 9));
+    println!("{name:5} rpm slew rpm/s  median {:7.0}  p90 {:7.0}  p99 {:7.0} | micro-hunting std {det:6.1} rpm ({:.2}%)", median(&v), percentile(&v, 90.0), percentile(&v, 99.0), 100.0 * det / mean(&rr));
+}
+/// frames of 0.5 s STFT whose rpm is in lo..hi and steady; callback gets (rpm, |Z|)
+fn steady(x: &[f64], s: usize, t: &[f64], r: &[f64], lo: f64, hi: f64, mut g: impl FnMut(f64, &[f64])) {
+    stft_each(x, s, (s as f64 * 0.5) as usize, (s as f64 * 0.4) as usize, |tt, a| {
+        let rp = interp(tt, t, r);
+        if !(lo <= rp && rp < hi) || (interp(tt + 0.4, t, r) - interp(tt - 0.4, t, r)).abs() > 250.0 { return }
+        g(rp, a);
+    });
+}
+fn width(x: &[f64], s: usize, t: &[f64], r: &[f64], lo: f64, hi: f64, name: &str) {
+    let mut res: Vec<(usize, Vec<f64>)> = [2, 4, 6, 8].iter().map(|&k| (k, vec![])).collect(); let df = 0.5;
+    steady(x, s, t, r, lo, hi, |rp, a| {
+        for (k, v) in res.iter_mut() {
+            let fk = *k as f64 * rp / 60.0; if fk > s as f64 * 0.4 { continue }
+            let rng = |l: f64, h: f64| (((l / df).floor() as usize).saturating_sub(1)..a.len()).filter(move |&j| { let fr = j as f64 * df; fr > l && fr < h });
+            let Some(jp) = rng(fk * 0.98, fk * 1.02).max_by(|&i, &j| a[i].partial_cmp(&a[j]).unwrap().then(j.cmp(&i))) else { continue };
+            let fp = jp as f64 * df; let sq = |it: Box<dyn Iterator<Item = usize>>| it.map(|j| a[j] * a[j]).sum::<f64>();
+            v.push(1.0 - sq(Box::new(rng(fp * 0.996, fp * 1.004))) / sq(Box::new(rng(fp * 0.93, fp * 1.07))));
+        }
+    });
+    let cols: Vec<String> = res.iter().map(|(k, v)| if v.is_empty() { format!("order{k}: n/a") } else { format!("order{k}: {:.2}", median(v)) }).collect();
+    println!("{name:5} off-core energy (higher = smeared/real) {}  (frames {})", cols.join("  "), res[0].1.len());
+}
+fn flux_by_order(x: &[f64], s: usize, t: &[f64], r: &[f64], lo: f64, hi: f64, name: &str) {
+    let ks = [1usize, 2, 4, 8, 12]; let mut l: Vec<Vec<f64>> = vec![vec![]; ks.len()];
+    steady(x, s, t, r, lo, hi, |rp, a| for (i, &k) in ks.iter().enumerate() {
+        let fk = k as f64 * rp / 60.0; if fk > s as f64 * 0.4 { continue }
+        if let Some(p) = peak(a, s, fk, 0.03) { l[i].push(db(p + 1e-9)) }
+    });
+    let out: Vec<String> = ks.iter().zip(&l).map(|(k, d)| if d.len() < 8 { format!("order{k}: n/a") } else { format!("order{k}: {:.2}", std(&detrend_ma(d, 3.max(d.len() / 6) | 1))) }).collect();
+    println!("{name:5} level fluctuation dB (std)  {}", out.join("  "));
+}
+
+/// loadsplit REF.wav|render.json T0 T1 [bins]: per-order level by load state (accel/cruise/decel) in the same rpm bin
+pub fn loadsplit(a: &[String]) {
+    let c = Cfg::env(); let (t0, t1) = (f(&a[1]), f(&a[2]));
+    let bins = parse_bins(a.get(3).map_or("3000-4500,4500-6000,6000-7500", |s| s.as_str()));
+    let (sr, x) = wav_or_render(&a[0]); let (tp, rp) = track(&c, &x, sr, t0, t1);
+    let names = ["accel", "cruise", "decel"]; let mut rows: BTreeMap<(usize, usize), Vec<Vec<f64>>> = BTreeMap::new();
+    stft_each(&x, sr, (sr as f64 * 0.5) as usize, (sr as f64 * 0.4) as usize, |tt, am| {
+        if !(t0 + 0.5 <= tt && tt <= t1 - 0.5) { return }
+        let r = interp(tt, &tp, &rp); let sl = (interp(tt + 0.4, &tp, &rp) - interp(tt - 0.4, &tp, &rp)) / 0.8;
+        let ci = if sl > 300.0 { 0 } else if sl < -300.0 { 2 } else if sl.abs() < 120.0 { 1 } else { return };
+        for (bi, &(lo, hi)) in bins.iter().enumerate() { if lo <= r && r < hi {
+            let w = 0.03 + if ci != 1 { 0.03 } else { 0.0 };
+            let mut v: Vec<f64> = (1..=NMAX).map(|k| at(am, sr, k as f64 * r / 60.0, w)).collect();
+            v.push((0..am.len()).filter(|&j| { let fr = j as f64 * 0.5; fr > 40.0 && fr < 6000.0 }).map(|j| am[j] * am[j]).sum::<f64>().sqrt());
+            rows.entry((bi, ci)).or_default().push(v);
+        } }
+    });
+    for (bi, &(lo, hi)) in bins.iter().enumerate() {
+        println!("\n[{lo}-{hi}rpm]  (2nd order = 0dB, orders 1~12 / 13~24 mean / overall level)"); let mut base: Option<f64> = None;
+        for ci in 0..3 {
+            let v = rows.get(&(bi, ci)).map_or(&[][..], |v| &v[..]);
+            if v.len() < 8 { println!("  {}: frames {} (too few)", names[ci], v.len()); continue }
+            let m: Vec<f64> = (0..=NMAX).map(|k| median(&v.iter().map(|r| r[k]).collect::<Vec<_>>())).collect();
+            let lv: Vec<f64> = (0..NMAX).map(|k| db(m[k] / m[1])).collect(); let tot = db(m[NMAX]); let b = *base.get_or_insert(tot);
+            println!("  {} n={:3} |{} | 13~24: {:4.0} | overall {:+.1}dB", names[ci], v.len(), jf(&lv[..12], 5, 0), mean(&lv[12..]), tot - b);
+        }
+    }
+}
+
+fn nanmedian(v: &[f64]) -> f64 { let w: Vec<f64> = v.iter().cloned().filter(|x| !x.is_nan()).collect(); if w.is_empty() { f64::NAN } else { median(&w) } }
+fn dbk(am: &[f64], sr: usize, k: usize, f1: f64) -> f64 { peak(am, sr, k as f64 * f1, 0.03).map_or(f64::NAN, |p| db(p + 1e-9)) }
+
+/// onoff REF.wav T0 T1: per-order and overall level, throttle-on (rpm rising) vs off (falling), per 1000 rpm bin
+pub fn onoff(a: &[String]) {
+    let c = Cfg::env(); let (t0, t1) = (f(&a[1]), f(&a[2])); let (sr, x) = load_wav(&a[0]); let (tp, rp) = track(&c, &x, sr, t0, t1);
+    let mut rows: [BTreeMap<i64, Vec<Vec<f64>>>; 2] = Default::default();
+    stft_each(&x, sr, (sr as f64 * 0.15) as usize, (sr as f64 * 0.12) as usize, |tt, am| {
+        if !(t0 + 0.3 <= tt && tt <= t1 - 0.3) { return }
+        let r = interp(tt, &tp, &rp); let sl = (interp(tt + 0.3, &tp, &rp) - interp(tt - 0.3, &tp, &rp)) / 0.6;
+        let kind = if sl > 400.0 { 0 } else if sl < -400.0 { 1 } else { return };
+        let mut v: Vec<f64> = (1..=24).map(|k| dbk(am, sr, k, r / 60.0)).collect();
+        v.push(db(am.iter().map(|x| x * x).sum::<f64>().sqrt() + 1e-9)); rows[kind].entry((r / 1000.0).floor() as i64).or_default().push(v);
+    });
+    println!("rpm bin | kind | frames | overall dB | order dB vs 2nd: 1 3 4 6 8 12 16 24 | high (13~24) mean");
+    let mut keys: Vec<i64> = rows[0].keys().chain(rows[1].keys()).cloned().collect(); keys.sort(); keys.dedup();
+    for b in keys { for (kind, name) in [(0, "on "), (1, "off")] {
+        let Some(v) = rows[kind].get(&b).filter(|v| v.len() >= 6) else { continue };
+        let med: Vec<f64> = (0..25).map(|k| nanmedian(&v.iter().map(|r| r[k]).collect::<Vec<_>>())).collect(); let rel: Vec<f64> = (0..24).map(|k| med[k] - med[1]).collect();
+        let hi: Vec<f64> = rel[12..].iter().cloned().filter(|x| !x.is_nan()).collect();
+        println!("{b}~{}k | {name} | {:4} | {:6.1} | {} | {:4.0}", b + 1, v.len(), med[24], [1, 3, 4, 6, 8, 12, 16, 24].iter().map(|&k| format!("{:4.0}", rel[k - 1])).collect::<Vec<_>>().join(" "), mean(&hi));
+    } }
+}
+
+/// resonance REF.wav T0 T1 [MIN_RPM]: fixed (exhaust/cabin) resonance H(f) by alternating least squares on L[frame,k] = S[k] + H(f)
+pub fn resonance(a: &[String]) {
+    let c = Cfg::env(); let (t0, t1) = (f(&a[1]), f(&a[2])); let minr = a.get(3).map_or(3000.0, |s| f(s));
+    let (sr, x) = load_wav(&a[0]); let (tp, rp) = track(&c, &x, sr, t0, t1);
+    const K: usize = 24; const BW: f64 = 100.0; const NB: usize = 40;
+    let (mut l, mut f1s): (Vec<Vec<f64>>, Vec<f64>) = (vec![], vec![]);
+    stft_each(&x, sr, (sr as f64 * 0.15) as usize, (sr as f64 * 0.12) as usize, |tt, am| {
+        if !(t0 + 0.3 <= tt && tt <= t1 - 0.3) { return }
+        let r = interp(tt, &tp, &rp);
+        if r < minr || (interp(tt + 0.3, &tp, &rp) - interp(tt - 0.3, &tp, &rp)).abs() > 900.0 { return }
+        let f1 = r / 60.0; f1s.push(f1);
+        l.push((1..=K).map(|k| if k as f64 * f1 >= 4000.0 { f64::NAN } else { dbk(am, sr, k, f1) }).collect());
+    });
+    println!("{} frames, rpm {:.0}~{:.0}", l.len(), f1s.iter().cloned().fold(f64::MAX, f64::min) * 60.0, f1s.iter().cloned().fold(f64::MIN, f64::max) * 60.0);
+    let bn = |i: usize, k: usize| ((((k + 1) as f64 * f1s[i]) / BW) as usize).min(NB - 1);
+    let (mut s, mut h, mut cnt) = ([0.0; K], [0.0; NB], [0usize; NB]);
+    for _ in 0..40 {
+        for k in 0..K {
+            let v: Vec<f64> = (0..l.len()).filter(|&i| !l[i][k].is_nan()).map(|i| l[i][k] - h[bn(i, k)]).collect();
+            s[k] = if v.is_empty() { 0.0 } else { mean(&v) };
+        }
+        let mut num = [0.0; NB]; cnt = [0; NB];
+        for k in 0..K { for i in 0..l.len() { if !l[i][k].is_nan() { num[bn(i, k)] += l[i][k] - s[k]; cnt[bn(i, k)] += 1 } } }
+        let hh: Vec<f64> = (0..NB).map(|b| if cnt[b] > 2 { num[b] / cnt[b] as f64 } else { f64::NAN }).collect();
+        let m = mean(&hh.iter().cloned().filter(|x| !x.is_nan()).collect::<Vec<_>>());
+        for b in 0..NB { h[b] = if hh[b].is_nan() { 0.0 } else { hh[b] - m } }
+    }
+    let mut res = vec![]; let mut orig = vec![];
+    let o = s[c.ord0]; for v in s.iter_mut() { *v -= o }
+    for i in 0..l.len() { for k in 0..K { if !l[i][k].is_nan() { res.push(l[i][k] - (s[k] + o) - h[bn(i, k)]); orig.push(l[i][k] - s[k]) } } }
+    println!("Order level S[k] (order {} = 0dB): {}", c.ord0 + 1, s.iter().enumerate().map(|(k, v)| format!("{}:{:.0}", k + 1, v)).collect::<Vec<_>>().join(" "));
+    println!("Fixed resonance H(f) (100Hz bins, mean = 0dB, positive = that frequency is boosted):");
+    for b in 0..NB { if cnt[b] > 2 { println!("  {:4}-{:4}Hz {:+5.1} {}  (n={})", b * 100, (b + 1) * 100, h[b], "#".repeat((h[b] + 8.0).max(0.0) as usize), cnt[b]) } }
+    println!("fit residual RMS {:.1} dB (original std {:.1} dB, reduced by the amount resonance H explains)", (res.iter().map(|v| v * v).sum::<f64>() / res.len() as f64).sqrt(), std(&orig));
+    let name = a[0].rsplit('/').next().unwrap().trim_end_matches(".wav");
+    let j = serde_json::json!({"f": (0..NB).map(|b| b as f64 * BW + BW / 2.0).collect::<Vec<_>>(), "H": h.to_vec(), "n": cnt.to_vec()});
+    std::fs::write(format!("work/H_{name}.json"), j.to_string()).unwrap();
+}
+
+/// timeline render.json: per-0.5 s loudness and rpm/state table (start/stop scenarios)
+pub fn timeline(a: &[String]) {
+    let d = load_render(&a[0]); let r = d.sr as f64;
+    println!("peak {:.1}dBFS", db(d.x.iter().fold(0.0f64, |m, v| m.max(v.abs())) + 1e-9));
+    println!(" time  | segment RMS dBFS | rpm   | state");
+    for k in 0..(d.x.len() as f64 / r / 0.5) as usize {
+        let seg = &d.x[(k as f64 * 0.5 * r) as usize..(((k + 1) as f64) * 0.5 * r) as usize]; let t = k as f64 * 0.5 + 0.25;
+        let mut e = 0; for i in 0..d.t.len() { if (d.t[i] - t).abs() < (d.t[e] - t).abs() { e = i } }
+        println!("{:5.1}s | {:7.1}      | {:6.0} | {}", k as f64 * 0.5, db((seg.iter().map(|v| v * v).sum::<f64>() / seg.len() as f64).sqrt() + 1e-9), d.rpm[e], d.state[e]);
+    }
+}
+
+const SR: f64 = 44100.0;
+/// RBJ biquad (type 0 = lowshelf, 1 = peaking, 2 = highshelf) -> (b, a) normalised by a0
+fn rbj(t: usize, f0: f64, q: f64, g: f64) -> ([f64; 3], [f64; 3]) {
+    let (aa, w0) = (10f64.powf(g / 40.0), 2.0 * std::f64::consts::PI * f0 / SR); let (al, c) = (w0.sin() / (2.0 * q), w0.cos());
+    let (b, a) = if t == 1 { ([1.0 + al * aa, -2.0 * c, 1.0 - al * aa], [1.0 + al / aa, -2.0 * c, 1.0 - al / aa]) } else {
+        let s = if t == 2 { 1.0 } else { -1.0 }; let q2 = 2.0 * aa.sqrt() * al;
+        ([aa * ((aa + 1.0) + s * (aa - 1.0) * c + q2), -2.0 * s * aa * ((aa - 1.0) + s * (aa + 1.0) * c), aa * ((aa + 1.0) + s * (aa - 1.0) * c - q2)],
+         [(aa + 1.0) - s * (aa - 1.0) * c + q2, 2.0 * s * ((aa - 1.0) - s * (aa + 1.0) * c), (aa + 1.0) - s * (aa - 1.0) * c - q2])
+    };
+    ([b[0] / a[0], b[1] / a[0], b[2] / a[0]], [1.0, a[1] / a[0], a[2] / a[0]])
+}
+fn resp(p: &[f64], fr: &[f64]) -> Vec<f64> {
+    let mut tot = vec![0.0; fr.len()];
+    for t in 0..3 {
+        let (b, a) = rbj(t, p[3 * t], p[3 * t + 1], p[3 * t + 2]);
+        for (i, &fq) in fr.iter().enumerate() {
+            let w = 2.0 * std::f64::consts::PI * fq / SR; let z1 = Complex::new(w.cos(), -w.sin()); let z2 = z1 * z1;
+            tot[i] += 20.0 * ((b[0] + z1 * b[1] + z2 * b[2]) / (a[0] + z1 * a[1] + z2 * a[2])).norm().log10();
+        }
+    }
+    tot
+}
+/// Bounded Levenberg-Marquardt (forward-difference Jacobian) - stands in for scipy least_squares
+fn lm(fun: &dyn Fn(&[f64]) -> Vec<f64>, p0: &[f64], lo: &[f64], hi: &[f64]) -> Vec<f64> {
+    let n = p0.len(); let mut p: Vec<f64> = (0..n).map(|i| p0[i].clamp(lo[i], hi[i])).collect(); let mut lam = 1e-2;
+    let cost = |r: &[f64]| r.iter().map(|v| v * v).sum::<f64>();
+    let mut r = fun(&p); let mut cur = cost(&r);
+    for _ in 0..400 {
+        let jac: Vec<Vec<f64>> = (0..n).map(|i| { let mut q = p.clone(); let h = 1e-6 * p[i].abs().max(1e-3); q[i] += h; fun(&q).iter().zip(&r).map(|(a, b)| (a - b) / h).collect() }).collect();
+        let mut improved = false;
+        for _ in 0..12 {
+            let mut m = vec![vec![0.0; n + 1]; n];
+            for i in 0..n { for j in 0..n { m[i][j] = jac[i].iter().zip(&jac[j]).map(|(a, b)| a * b).sum::<f64>() + if i == j { lam * (1.0 + jac[i].iter().map(|v| v * v).sum::<f64>()) } else { 0.0 } }
+                m[i][n] = -jac[i].iter().zip(&r).map(|(a, b)| a * b).sum::<f64>(); }
+            for i in 0..n { // Gaussian elimination with partial pivoting
+                let pv = (i..n).max_by(|&a, &b| m[a][i].abs().partial_cmp(&m[b][i].abs()).unwrap()).unwrap(); m.swap(i, pv);
+                for j in i + 1..n { let fct = m[j][i] / m[i][i]; for k in i..=n { m[j][k] -= fct * m[i][k] } }
+            }
+            let mut d = vec![0.0; n]; for i in (0..n).rev() { d[i] = (m[i][n] - (i + 1..n).map(|j| m[i][j] * d[j]).sum::<f64>()) / m[i][i] }
+            let q: Vec<f64> = (0..n).map(|i| (p[i] + d[i]).clamp(lo[i], hi[i])).collect(); let rq = fun(&q); let cq = cost(&rq);
+            if cq.is_finite() && cq < cur { let gain = cur - cq; p = q; r = rq; cur = cq; lam = (lam / 3.0).max(1e-9); improved = gain > 1e-12; break } else { lam *= 4.0 }
+        }
+        if !improved { break }
+    }
+    p
+}
+/// fit work/H_<name>.json [ref_rpm=8000]: approximate H(f) from resonance with lowshelf+peaking+highshelf biquads
+pub fn fit(a: &[String]) {
+    let j: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&a[0]).unwrap()).unwrap(); let refr = a.get(1).map_or(8000.0, |s| f(s));
+    let g = |k: &str| j[k].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect::<Vec<_>>();
+    let (f0, h0, n0) = (g("f"), g("H"), g("n")); let idx: Vec<usize> = (0..f0.len()).filter(|&i| n0[i] > 30.0).collect();
+    let (fr, h, n): (Vec<f64>, Vec<f64>, Vec<f64>) = (idx.iter().map(|&i| f0[i]).collect(), idx.iter().map(|&i| h0[i]).collect(), idx.iter().map(|&i| n0[i]).collect());
+    let nmax = n.iter().cloned().fold(0.0, f64::max); let w: Vec<f64> = n.iter().map(|v| (v / nmax).sqrt()).collect();
+    let wavg = |v: &[f64]| v.iter().zip(&n).map(|(a, b)| a * b).sum::<f64>() / n.iter().sum::<f64>();
+    let p0 = [200.0, 0.7, 0.0, 900.0, 0.6, 5.0, 2000.0, 0.7, -6.0];
+    let lo = [60.0, 0.3, -15.0, 300.0, 0.3, -15.0, 800.0, 0.3, -25.0]; let hi = [600.0, 2.0, 15.0, 2500.0, 3.0, 15.0, 5000.0, 2.0, 5.0];
+    let hm = wavg(&h);
+    let p1 = lm(&|p| resp(p, &fr).iter().zip(&h).zip(&w).map(|((r, h), w)| w * (r - (h - hm))).collect(), &p0, &lo, &hi);
+    // the mean offset is meaningless (overall level is handled separately) -> optimise including the offset
+    let cost = |p: &[f64]| { let r = resp(p, &fr); let off = wavg(&h.iter().zip(&r).map(|(a, b)| a - b).collect::<Vec<_>>()); r.iter().zip(&h).zip(&w).map(|((r, h), w)| w * (r + off - h)).collect::<Vec<f64>>() };
+    let p = lm(&cost, &p1, &lo, &hi);
+    let r = resp(&p, &fr); let off = wavg(&h.iter().zip(&r).map(|(a, b)| a - b).collect::<Vec<_>>());
+    println!("Filters (type, freq Hz, Q, gain dB):");
+    for (t, q) in ["lowshelf", "peaking", "highshelf"].iter().zip(p.chunks(3)) { println!("  {t:9} {:7.0} {:5.2} {:+6.1}", q[0], q[1], q[2]) }
+    let e: Vec<f64> = r.iter().zip(&h).map(|(r, h)| (r + off - h).powi(2)).collect(); let hv: Vec<f64> = h.iter().map(|v| (v - hm).powi(2)).collect();
+    println!("fit error RMS {:.1} dB (std of H itself {:.1} dB)", wavg(&e).sqrt(), wavg(&hv).sqrt());
+    println!("H_fit(f)  dB (measured H / fit):");
+    for i in 0..fr.len() { println!("  {:6.0}Hz {:+5.1} {:+5.1}", fr[i], h[i], r[i] + off) }
+    let fk: Vec<f64> = (1..=36).map(|k| (k as f64 * refr / 60.0).min(20000.0)).collect();
+    println!("\nPer-order filter response (dB) at reference {refr:.0}rpm - subtract from ORDER_DB to keep the existing correction:");
+    println!("{:?}", resp(&p, &fk).iter().map(|v| (v * 10.0).round() / 10.0).collect::<Vec<_>>());
+    std::fs::write("work/fit_params.json", serde_json::to_string(&p).unwrap()).unwrap();
+}

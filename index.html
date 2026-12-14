@@ -108,7 +108,7 @@ const ENGINES = {
     halfDb: [-9.1,-21.3,-18.6,-31.8,-27.1,-27.7,-35.5,-35.1,-41.0], // half-order levels 0.5,1.5,...,8.5 (dB, relative to the dominant order, measured from real-car video at 7600~8800rpm - cars/s2000.json). Four-stroke combustion variation puts energy between integer orders too
     orderRef: 8000, // rpm at which orderDb was measured (middle of 7000~8800). At this rpm the filter response is pre-subtracted so the sound matches the original with the filter applied
     orderDb: [-17,0,-17,-22,-24,-25,-31,-34,-38,-38,-39,-40,-35,-35,-36,-37,-39,-40,-41,-41,-42,-42,-42,-43,-44,-44,-45,-47,-47,-48,-48,-48,-47,-47,-48,-50], // analysis values at 7000~8800rpm
-    res: [['lowshelf', 106, 2.0, -1.7], ['peaking', 776, 1.99, 5.2], ['highshelf', 1801, 0.96, -7.2]], // measured separately from the reference video (S2000-A 3100~8800rpm) with tools/resonance.py, then fitted to 3 biquads with tools/fit_filters.py (fit error 1.0dB)
+    res: [['lowshelf', 106, 2.0, -1.7], ['peaking', 776, 1.99, 5.2], ['highshelf', 1801, 0.96, -7.2]], // measured separately from the reference video (S2000-A 3100~8800rpm) with pv8 resonance, then fitted to 3 biquads with pv8 fit (fit error 1.0dB)
   },
   gt3: { // Porsche 911 GT3 (992) flat-six 4.0 NA, 9000rpm. Ignition pitch = rpm/20 Hz -> 3rd order is the reference (0dB). Reference video GT3-A (cabin) 108~130s
     name: '포르쉐 911 GT3 수평대향6기통',
@@ -118,7 +118,7 @@ const ENGINES = {
     halfDb: [-8.6,-8.3,-23.1,-23.2,-19.6,-25.4,-26.2,-32.2,-38.5], // 6500~7600rpm measured from video (only 16 frames - cars/gt3.json)
     orderRef: 8000,
     orderDb: [-12,-16,0,-17,-20,-16,-31,-35,-30,-36,-37,-38,-42,-43,-42,-43,-44,-45,-48,-49,-49,-51,-52,-54,-55,-55,-56,-56,-56,-56,-57,-57,-57,-57,-57,-57], // S[k] (3rd order = 0) separated with resonance.py + resonance response at 8000rpm. Orders 25+ are outside the analysis range (3.5kHz), so extrapolated
-    res: [['lowshelf', 398, 2.0, 1.7], ['peaking', 631, 1.23, 15.0], ['highshelf', 2113, 1.26, -18.8]], // fit_filters.py fit error 1.5dB (H std dev 9.8dB)
+    res: [['lowshelf', 398, 2.0, 1.7], ['peaking', 631, 1.23, 15.0], ['highshelf', 2113, 1.26, -18.8]], // pv8 fit fit error 1.5dB (H std dev 9.8dB)
   },
 };
 let engineId = 's2000', KMH_PER_KRPM, IDLE, REDLINE, ORDER_DB,  HALF_DB, FIRE, RES_FILTERS, ORDER_REF_RPM;
@@ -300,10 +300,10 @@ async function initAudio() {
 // Synth engine: puts measured per-order levels on a single engine 1st-order frequency (rpm/60 Hz) (S2000 cabin video 7000~8800rpm analysis values, dB)
 const NOISE_K = 4; // broadband noise level between orders (matched to the video with tools/compare.sh)
 // Fixed body/exhaust resonance: frequency stays put as rpm changes. At lower rpm, higher orders fall inside this hump (700~1100Hz) and get relatively louder.
-// measured separately from the reference video (S2000-A 3100~8800rpm) with tools/resonance.py, then fitted to 3 biquads with tools/fit_filters.py (fit error 1.0dB)
+// measured separately from the reference video (S2000-A 3100~8800rpm) with pv8 resonance, then fitted to 3 biquads with pv8 fit (fit error 1.0dB)
 const BANDS = [[1, 3], [3, 9], [9, 99]], BAND_AM = [0.35, 0.3, 0.12], BAND_RATE = [0.06, 0.06, 0.08], BAND_C = [1, 1, 0.92], wb = [0, 0, 0]; // order bands (imag index = order number: 1-2 / 3-8 / 9+) / their amplitude fluctuation (relative std of a unit-variance random walk) and its per-frame rate (slow: ~0.3 s correlation)
 const NOISE_AM = 0.3, SLEW_UP = 3500, SLEW_DN = 4500, ROAD_K = 0.015, WIND_K = 0.006; // ignition-noise AM depth / synth rpm slew limits (rpm/s; real engines cannot rev instantly, instant pitch tracking sounds like a laser) / road+wind levels
-const JITTER = 0.012, LOAD_DB = 5.5, OVER_DB = 6, LOW_DB = 8, HIGH_DB = 7; // rpm jitter ratio / accel-vs-cruise gap for orders 6~12 / increase for orders 3+ on decel / corrections near 3500rpm for orders 6+ and 13+ (dB) - values measured with tools/loadsplit.py
+const JITTER = 0.012, LOAD_DB = 5.5, OVER_DB = 6, LOW_DB = 8, HIGH_DB = 7; // rpm jitter ratio / accel-vs-cruise gap for orders 6~12 / increase for orders 3+ on decel / corrections near 3500rpm for orders 6+ and 13+ (dB) - values measured with pv8 loadsplit
 const t_set = (n, f, g, t) => { n.frequency.setTargetAtTime(f, t, 0.05); n.gain.setTargetAtTime(g, t, 0.1); };
 function initSynth() {
   const resNodes = RES_FILTERS.map(([type, f, Q, gain]) => {
@@ -330,7 +330,7 @@ function initSynth() {
   const g2 = ctx.createGain();
   const g1 = ctx.createGain(), gn = ctx.createGain();
   o1s.forEach((o, i) => o.connect(gB[i]).connect(g1));
-  // Timbre by load and rpm (measured from the reference video with tools/loadsplit.py): three shelves move with rpm
+  // Timbre by load and rpm (measured from the reference video with pv8 loadsplit): three shelves move with rpm
   // shLoad: orders 6+ - low-rpm correction + throttle load (at the same rpm, accel is ~5.5dB louder than cruise at orders 6~12)
   // shHigh: orders 13+ - the video is ~7dB louder at low rpm
   // shOver: orders 3+ - the video is louder on decel (throttle closed)
@@ -418,7 +418,7 @@ function updateAudio(rpm, throttle) {
     synth.lp.frequency.setTargetAtTime(rpmS / 15, t, 0.05);
     synth.gn.gain.setTargetAtTime(NOISE_K * (0.5 + 0.5 * throttle) * Math.min(3.2, Math.pow(ORDER_REF_RPM / Math.max(rpmS, 3000), 1.3)), t, 0.08); // video: at low rpmS (3000~5000) noise between orders is 6~11dB louder than the 2nd order
   }
-  master.gain.setTargetAtTime((0.5 + 0.2 * throttle) * (1 - 0.2 * overrun), t, 0.1); // reference video (tools/onoff.py): overall level with throttle lifted is almost the same as under acceleration (+-1dB) (previously -9dB at zero throttle). Lowered only slightly (~2dB) while decelerating
+  master.gain.setTargetAtTime((0.5 + 0.2 * throttle) * (1 - 0.2 * overrun), t, 0.1); // reference video (pv8 onoff): overall level with throttle lifted is almost the same as under acceleration (+-1dB) (previously -9dB at zero throttle). Lowered only slightly (~2dB) while decelerating
   filter.frequency.setTargetAtTime(Math.min(3000 + 6000 * throttle, soft ? 2500 : 1e9), t, 0.1); // video: with throttle lifted, high orders are actually +4~6dB (previously cutting above 1.2kHz sounded muffled). Soft = cut above 2.5kHz
 }
 

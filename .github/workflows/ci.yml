@@ -7,8 +7,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - uses: actions/setup-python@v5
-        with: { python-version: '3.12' }
       - name: Version sync (sw.js VER == index.html APP_VER)
         run: |
           a=$(grep -oE "VER = '[^']+'" sw.js | head -1 | grep -oE "v[0-9]+")
@@ -16,11 +14,7 @@ jobs:
           echo "sw=$a app=$b"; [ -n "$a" ] && [ "$a" = "$b" ]
       - name: JS syntax
         run: |
-          python3 - <<'P'
-          import re
-          s=open('index.html',encoding='utf8').read()
-          open('/tmp/app.js','w').write(re.findall(r'<script>(.*?)</script>',s,re.S)[-1])
-          P
+          node -e "const s=require('fs').readFileSync('index.html','utf8');const m=[...s.matchAll(/<script>([\s\S]*?)<\/script>/g)];require('fs').writeFileSync('/tmp/app.js',m[m.length-1][1])"
           node --check /tmp/app.js
       - name: Logic tests (shifting, stop, sensor fusion)
         working-directory: tools
@@ -33,9 +27,12 @@ jobs:
         run: |
           if git ls-files | grep -E '^tools/(work|\.venv)/'; then exit 1; fi
           if git grep -nIE "youtube\.com/watch\?v=[A-Za-z0-9_-]{11}|youtu\.be/" -- . ':!tools/compare.sh' ':!.github'; then exit 1; fi
+      - uses: actions/cache@v4
+        with:
+          path: tools/pv8/target
+          key: pv8-${{ runner.os }}-${{ hashFiles('tools/pv8/Cargo.lock', 'tools/pv8/src/**') }}
       - name: Realism check (headless Chrome vs committed fingerprints)
         run: |
-          pip install numpy scipy
-          python3 -m venv tools/.venv && tools/.venv/bin/pip -q install numpy scipy
+          cargo build --release --manifest-path tools/pv8/Cargo.toml
           # render the synth headlessly and compare with cars/*.json (derived statistics only)
           BROWSER="$(command -v google-chrome || command -v chromium)" tools/realism_ci.sh
