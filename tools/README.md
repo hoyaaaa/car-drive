@@ -35,7 +35,7 @@ BINS=3000-4000,4300-5000 SLEW=150 SCN=steps tools/compare.sh S2000-A 40 100 synt
 node tools/sensor_track_test.js index.html   # 주행 속도 추종 오차 (GPS 0.8초 지연·노이즈 가정)
 node tools/sensor_hand_test.js index.html    # 정차 중 폰을 집어 흔들 때 속도 오탐
 BADGPS=1 node tools/sensor_track_test.js index.html   # 20~40초 GPS 정확도 30m·속도 오차 큼 구간 포함
-node tools/gear_test.js index.html           # 변속 헌팅(SHIFT_GAP) + 블루투스 지연 보상 범위
+node tools/gear_test.js index.html           # 변속 헌팅(SHIFT_GAP) + 블루투스 지연 보상 범위 (ENGINE=gt3 SHIFT=sport 로 조합 선택)
 ```
 최근 결과: 추종 오차(보정 후) RMS 0.18 m/s, 손떨림 오탐 최대 2.4 km/h·평균 0.2 km/h. 실제 폰·도로 검증은 아직 안 됨.
 
@@ -48,7 +48,8 @@ node tools/gear_test.js index.html           # 변속 헌팅(SHIFT_GAP) + 블루
 | `analyze.py` / `timeline.py` | 주행 비교 / 시동·정지 타임라인 |
 | `resonance.py` | 영상에서 **고정 공명 H(f)** 와 차수 세기 S[k] 를 분리 측정 (`resonance.py REF.wav 시작 끝 [최소rpm]`). rpm 범위가 넓은 구간(3000~8800)만 신뢰 가능 |
 | `onoff.py` | 가속 vs 감속 프레임의 전체 레벨·차수 세기를 rpm 칸별로 비교 (`onoff.py REF.wav 시작 끝`) |
-| `stop_test.js` | 정차·GPS 끊김·터널·위치 흔들림에서 표시 속도가 0 으로 가는지 합성 시나리오 검사 (`node tools/stop_test.js index.html`) || `fit_filters.py` | `resonance.py` 결과(`work/H_<ID>.npy`)를 Web Audio biquad 3개로 근사해 `index.html`의 `RES_FILTERS` 값을 얻는다 |
+| `stop_test.js` | 정차·GPS 끊김·터널·위치 흔들림에서 표시 속도가 0 으로 가는지 합성 시나리오 검사 (`node tools/stop_test.js index.html`) |
+| `fit_filters.py` | `resonance.py` 결과(`work/H_<ID>.npy`)를 Web Audio biquad 3개로 근사해 `index.html`의 `RES_FILTERS` 값을 얻는다 |
 | `make_icons.py` | PWA 아이콘 생성 |
 | `sensor_*_test.js` | 속도 추정 테스트 |
 | `gear_test.js` | 변속 간격 제한과 블루투스 지연 보상 테스트 |
@@ -57,7 +58,7 @@ node tools/gear_test.js index.html           # 변속 헌팅(SHIFT_GAP) + 블루
 | `REFERENCES.md` | **사용한 유튜브 영상 목록 (새로 쓰면 추가)** |
 
 ## 엔진 추가
-`index.html` 의 `ENGINES` 표에 항목 하나를 추가한다 (`kmhPerKrpm`, `idle/redline`, `orderRef`, `orderDb`, `res`). 영상 하나로 `resonance.py` → `fit_filters.py` 순서로 `orderDb`·`res` 를 뽑고, 같은 `compare.sh` 로 차수별 차이를 확인한다. 항목이 2개 이상이면 화면에 "엔진" 선택 버튼이 나타난다.
+기통 수가 4가 아니면 분석 도구에 `CYL=6`(점화주파수 = rpm/(120/CYL) Hz)과 필요하면 `ORD0`(0dB 기준 차수 인덱스, 기본 CYL/2−1: 4기통은 2차, 6기통은 3차)를 환경변수로 준다. 렌더할 엔진은 `ENGINE=gt3 tools/compare.sh …`. `index.html` 의 `ENGINES` 표에 항목 하나를 추가한다 (`kmhPerKrpm`, `idle/redline`, `orderRef`, `orderDb`, `res`). 영상 하나로 `resonance.py` → `fit_filters.py` 순서로 `orderDb`·`res` 를 뽑고, 같은 `compare.sh` 로 차수별 차이를 확인한다. 항목이 2개 이상이면 화면에 "엔진" 선택 버튼이 나타난다.
 
 ## 한계
 - 주 기준은 영상 1개(S2000-A)라 그 영상의 녹음 환경(마이크, 실내 공명)에 종속된다. 보조 영상(S2000-F)은 중회전 차수 구성이 주 영상과 방향이 달라(차·배기·마이크 차이로 추정) 튜닝에 쓰지 않고 참고만 했다.

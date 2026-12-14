@@ -6,7 +6,9 @@ import sys, numpy as np
 from scipy.io import wavfile
 from scipy.signal import stft, spectrogram
 src = open(__file__.replace('resonance.py', 'analyze.py'), encoding='utf8').read()
-ns = {'np': np, 'spectrogram': spectrogram}
+import os
+CYL = int(os.environ.get('CYL', 4)); ORD0 = int(os.environ.get('ORD0', CYL // 2 - 1))
+ns = {'np': np, 'spectrogram': spectrogram, 'FIREDIV': 120 // CYL}
 exec(src[src.index('def track'):src.index('def shifts')], ns)
 ref, T0, T1 = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]); MINR = float(sys.argv[4]) if len(sys.argv) > 4 else 3000
 sr, x = wavfile.read(ref); x = x.astype(float) / 32768
@@ -38,8 +40,8 @@ for _ in range(40):
     H = np.where(cnt > 2, num / np.maximum(cnt, 1), np.nan)
     H = np.where(np.isnan(H), 0, H - np.nanmean(H))
 res = L - S[None, :] - H[Bn]; res[~ok] = np.nan   # 오프셋 이동 전에 잔차 계산
-S -= S[1]
-print('차수 세기 S[k] (2차=0dB 기준):', ' '.join(f'{k+1}:{s:.0f}' for k, s in enumerate(S)))
+S -= S[ORD0]
+print(f'차수 세기 S[k] ({ORD0+1}차=0dB 기준):', ' '.join(f'{k+1}:{s:.0f}' for k, s in enumerate(S)))
 print('고정 공명 H(f) (100Hz 칸, 평균 0dB 기준, + 이면 그 주파수가 강조됨):')
 for b in range(NB):
     if cnt[b] > 2: print(f'  {b*BW:4d}-{(b+1)*BW:4d}Hz {H[b]:+5.1f} ' + ('#' * int(max(0, H[b] + 8)) ) + f'  (n={int(cnt[b])})')

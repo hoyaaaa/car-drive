@@ -3,7 +3,7 @@
 <div id="speed"></div><div id="rpm"></div><div id="gear"></div><div id="fill"></div>
 <button id="start"></button><button id="mode"></button>
 <input type="checkbox" id="bt"><input type="checkbox" id="sim"><input type="range" id="simSpeed" min="0" max="300" value="0"><input type="range" id="vol" min="0" max="150" value="100"><span id="volv"></span>
-<div id="st"></div><div id="ms"></div><div id="turnIc"></div><div id="turnTx"></div><div id="turnG"></div>
+<div id="st"></div><div id="ms"></div><div id="turnIc"></div><div id="turnTx"></div><div id="turnG"></div><button id="engine"></button><button id="shiftm"></button>
 <pre id="out">PENDING</pre>
 <script>
 const P = m => { document.getElementById('out').textContent = 'PENDING ' + m; };
@@ -13,6 +13,7 @@ const P = m => { document.getElementById('out').textContent = 'PENDING ' + m; };
     const q = new URLSearchParams(location.search);
     const mode = q.get('mode') || 'synth', dur = +q.get('dur') || 24, vmax = +q.get('vmax') || 200, ramp = +q.get('ramp') || 12, rate = 22050;
     const html = await (await fetch('../index.html')).text();
+    try { localStorage.setItem('engine', q.get('engine') || 's2000'); localStorage.setItem('shift', q.get('shift') || 'normal'); } catch (e) {}
     let src = html.match(/<script>([\s\S]*)<\/script>/)[1].replace("fetch(`audio/loop", "fetch(`../audio/loop").replace("fetch('audio/start.wav')", "fetch('../audio/start.wav')");
     const off = new OfflineAudioContext(1, rate * dur, rate);
     let simT = 0;

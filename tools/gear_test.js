@@ -4,7 +4,7 @@ const els={};const el=id=>els[id]||(els[id]={textContent:'',style:{},checked:fal
 let NOW=0;
 global.document={getElementById:el,addEventListener(){}};global.window={addEventListener(){}};
 global.navigator={geolocation:{watchPosition(){}}};global.performance={now:()=>NOW};
-global.requestAnimationFrame=()=>{};global.DeviceMotionEvent=undefined;global.localStorage={getItem(){return null},setItem(){}};
+global.requestAnimationFrame=()=>{};global.DeviceMotionEvent=undefined;global.localStorage={getItem(k){return k==='shift'?process.env.SHIFT||null:k==='engine'?process.env.ENGINE||null:null},setItem(){}};
 const src=fs.readFileSync(process.argv[2],'utf8').match(/<script>([\s\S]*)<\/script>/)[1];
 function load(code){
   (0,eval)(code+`;globalThis.T={step,set speed(v){target=v;smoothSpeed=v},get gear(){return gear},get rpm(){return rpm},set bt(v){btComp=v},

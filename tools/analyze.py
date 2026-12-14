@@ -7,6 +7,7 @@ from scipy.signal import stft, spectrogram
 
 ref_path, T0, T1, dom_path, label = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]), sys.argv[4], sys.argv[5]
 NMAX = 24
+CYL = int(os.environ.get('CYL', 4)); FIREDIV = 120 // CYL; ORD0 = int(os.environ.get('ORD0', CYL // 2 - 1))  # 점화주파수 = rpm/FIREDIV Hz (4기통 30, 6기통 20). ORD0 = 0dB 기준 차수 인덱스(4기통 2차=1, 6기통 3차=2)
 BINS = [tuple(map(int, b.split('-'))) for b in os.environ.get('BINS', '6500-7600,7600-8800').split(',')]  # 비교할 rpm 칸 (환경변수 BINS=3500-4500,4500-5500 로 변경)
 SLEW = float(os.environ.get('SLEW', 250))  # 0.8초 사이 rpm 이 이만큼 넘게 변하면 그 프레임은 제외 (가속 중 소리 번짐 방지)
 
@@ -14,19 +15,19 @@ def load_wav(p):
     sr, x = wavfile.read(p); return sr, x.astype(float) / (32768 if x.dtype == np.int16 else 1)
 
 def track(x, sr, t0, t1):
-    """연속성 제약 Viterbi로 4기통 점화주파수(rpm/30 Hz) 궤적 추적"""
+    """연속성 제약 Viterbi로 점화주파수(rpm/FIREDIV Hz) 궤적 추적"""
     x = x[int(t0 * sr):int(t1 * sr)]
     f, t, S = spectrogram(x, sr, nperseg=int(sr * .25), noverlap=int(sr * .25 * .8), nfft=sr * 2)
-    m = (f >= 40) & (f <= 330); fb = f[m]; P = np.log10(S[m] + 1e-12)
+    m = (f >= 40) & (f <= 9900 / FIREDIV); fb = f[m]; P = np.log10(S[m] + 1e-12)
     n = P.shape[1]; cost = np.full(P.shape, -1e9); bp = np.zeros(P.shape, int); cost[:, 0] = P[:, 0]
-    mj = int(25 / (fb[1] - fb[0]))
+    mj = int(25 * 30 / FIREDIV / (fb[1] - fb[0]))
     for i in range(1, n):
         for k in range(len(fb)):
             lo, hi = max(0, k - mj), min(len(fb), k + mj + 1)
             j = lo + np.argmax(cost[lo:hi, i - 1]); cost[k, i] = cost[j, i - 1] + P[k, i] - .002 * abs(k - j); bp[k, i] = j
     path = [np.argmax(cost[:, -1])]
     for i in range(n - 1, 0, -1): path.append(bp[path[-1], i])
-    return t + t0, fb[path[::-1]] * 30
+    return t + t0, fb[path[::-1]] * FIREDIV
 
 def shifts(t, r):
     """rpm 낙하 이벤트: (직전 피크 rpm, 이후 0.8초 내 최저 rpm)"""
@@ -52,7 +53,7 @@ def orders(x, sr, tp, rp, t0, t1, lo, hi):
         half.append([at((k + .5) * f1, .015) for k in range(1, 9)])
     if not amps: return None
     a = np.median(np.array(amps), 0); h = np.median(np.array(half), 0)
-    return len(amps), 20 * np.log10(a / a[1]), 20 * np.log10(h / a[1])  # 2차(점화) 기준 dB
+    return len(amps), 20 * np.log10(a / a[ORD0]), 20 * np.log10(h / a[ORD0])  # 점화 차수 기준 dB
 
 # --- 기준 영상 ---
 sr, x = load_wav(ref_path)
