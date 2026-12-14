@@ -1,0 +1,47 @@
+<!DOCTYPE html><meta charset="utf-8"><title>render</title>
+<!-- 앱(index.html)의 실제 스크립트를 OfflineAudioContext로 돌려 WAV로 렌더링하는 테스트 하네스 -->
+<div id="speed"></div><div id="rpm"></div><div id="gear"></div><div id="fill"></div>
+<button id="start"></button><button id="mode"></button>
+<input type="checkbox" id="sim"><input type="range" id="simSpeed" min="0" max="300" value="0"><input type="range" id="vol" min="0" max="150" value="100"><span id="volv"></span>
+<div id="st"></div><div id="ms"></div>
+<pre id="out">PENDING</pre>
+<script>
+const P = m => { document.getElementById('out').textContent = 'PENDING ' + m; };
+(async () => {
+  try {
+    P('start');
+    const q = new URLSearchParams(location.search);
+    const mode = q.get('mode') || 'synth', dur = +q.get('dur') || 24, vmax = +q.get('vmax') || 200, ramp = +q.get('ramp') || 12, rate = 22050;
+    const html = await (await fetch('../index.html')).text();
+    let src = html.match(/<script>([\s\S]*)<\/script>/)[1].replace("fetch(`audio/loop", "fetch(`../audio/loop").replace("fetch('audio/start.wav')", "fetch('../audio/start.wav')");
+    const off = new OfflineAudioContext(1, rate * dur, rate);
+    let simT = 0;
+    Object.defineProperty(off, 'currentTime', { get: () => simT });
+    off.resume = async () => {};
+    window.AudioContext = function () { return off; };
+    window.requestAnimationFrame = () => 0;
+    src += `;window.T={on(){eng='on'},startEngine,stopEngine,get eng(){return eng},step,initAudio,setMode,get rpm(){return rpm},get gear(){return gear}};`;
+    (0, eval)(src);
+    P('initAudio');
+    await T.initAudio(); if (q.get('scn') !== 'startstop') T.on(); P('initAudio done'); T.setMode(mode);
+    document.getElementById('sim').checked = true;
+    const sp = document.getElementById('simSpeed'), dt = 1 / 60, log = [];
+    for (let k = 0; k * dt < dur; k++) {
+      simT = k * dt;
+      sp.value = q.get('scn') === 'startstop' ? 0 : Math.min(vmax, simT * vmax / ramp); // ramp초 동안 풀가속 후 정속
+      if (q.get('scn') === 'startstop') { if (k === 30) T.startEngine(); if (Math.abs(simT - 7) < dt / 2) T.stopEngine(); }
+      T.step(dt);
+      if (k % 3 === 0) log.push([+simT.toFixed(3), +T.rpm.toFixed(1), T.gear + 1, T.eng]);
+    }
+    P('rendering');
+    const buf = await off.startRendering(); P('rendered');
+    const d = buf.getChannelData(0), i16 = new Int16Array(d.length);
+    for (let i = 0; i < d.length; i++) i16[i] = Math.max(-1, Math.min(1, d[i])) * 32767;
+    let bin = '', u8 = new Uint8Array(i16.buffer);
+    for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    const res = JSON.stringify({ rate, pcm16: btoa(bin), log });
+    document.getElementById('out').textContent = 'DONE';
+    await fetch('/result', { method: 'POST', body: res });
+  } catch (e) { document.getElementById('out').textContent = 'ERROR ' + e.message; fetch('/result', { method: 'POST', body: JSON.stringify({ error: e.message }) }); }
+})();
+</script>

@@ -1,0 +1,5 @@
+loop0-5.wav: "racing car engine sound loops" by domasx2 (OpenGameArt), CC0 1.0
+https://opengameart.org/content/racing-car-engine-sound-loops
+(Remade from a public-domain sample per the author's comment on the page.)
+
+start.wav — "Car Ignition Key - Engine Starting Running Idle 2" by RutgerMuller (Freesound #50898), CC0 1.0. Trimmed to first 1.9 s, faded out, normalized.
