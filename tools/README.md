@@ -103,7 +103,7 @@ If the cylinder count is not 4, give the analysis tools `CYL=6` (firing frequenc
 | whistles | narrow peak (>25 dB over the louder neighbour side, 2-10.5 kHz) that is not an engine order |
 | loudness | A-weighted level more than 3 dB off the 1.5 dB per 1000 rpm curve |
 
-Every new problem found by ear or measurement (like the ticks) must become a check here, in the same commit as the fix. `--soft` turns FAILs of listed engines into WARN; CI uses `--soft gt86,supra` only until their loudness is normalised (gt86 loop1 -4.2 dB, supra loop1 -6.0 dB) — remove it then.
+Every new problem found by ear or measurement (like the ticks) must become a check here, in the same commit as the fix. `--soft` turns FAILs of listed engines into WARN (not used now: all three engines are normalised since v38; use it only while adding a new engine).
 
 
 ## Re-synthesis tables (v26)

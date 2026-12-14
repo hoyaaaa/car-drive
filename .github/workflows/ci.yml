@@ -27,7 +27,7 @@ jobs:
       - name: Loop validation (ticks, whistles, orders, loudness curve, counts)
         run: |
           python3 -m pip install -q numpy
-          python3 tools/check_loops.py --soft gt86,supra
+          python3 tools/check_loops.py
       - name: No source audio / links committed
         run: |
           if git ls-files | grep -E '^tools/(work|\.venv)/'; then exit 1; fi
